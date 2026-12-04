@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- TODO(security): Static HTML cannot enforce HTTP response headers such as frame-ancestors, X-Frame-Options, or Cache-Control: no-store. Configure those on your CDN or web server (see README.md). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-6Q9prufI+D8Tbo5lfY38ye9TWHZ0TolSLtYVY0nA7Mc='; style-src 'sha256-5hHuM1qxKUZCfs+KwtA2osFijzcJIdq0NADQRqJWRlE='; img-src 'none'; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Privado — Passkey PRF &amp; Password Text Encryption</title>
+  <style>:root {
+  color-scheme: light dark;
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-muted: #f0f2f5;
+  --text: #14181f;
+  --text-muted: #5a6472;
+  --border: #d9dfe7;
+  --accent: #1d4ed8;
+  --accent-hover: #1e40af;
+  --accent-soft: rgba(29, 78, 216, 0.1);
+  --ok-bg: #ecfdf5;
+  --ok-text: #065f46;
+  --ok-border: #a7f3d0;
+  --warn-bg: #fffbeb;
+  --warn-text: #92400e;
+  --warn-border: #fde68a;
+  --err-bg: #fef2f2;
+  --err-text: #991b1b;
+  --err-border: #fecaca;
+  --radius: 10px;
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1318;
+    --surface: #171c23;
+    --surface-muted: #1f2630;
+    --text: #edf1f7;
+    --text-muted: #9aa5b4;
+    --border: #2c3542;
+    --accent: #3b82f6;
+    --accent-hover: #60a5fa;
+    --accent-soft: rgba(59, 130, 246, 0.16);
+    --ok-bg: #062e24;
+    --ok-text: #6ee7b7;
+    --ok-border: #065f46;
+    --warn-bg: #2e2006;
+    --warn-text: #fcd34d;
+    --warn-border: #78350f;
+    --err-bg: #2f1215;
+    --err-text: #fca5a5;
+    --err-border: #7f1d1d;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  padding: 1.5rem 1rem 3rem;
+  font-family: var(--font-sans);
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--bg);
+}
+
+.app {
+  max-width: 780px;
+  margin: 0 auto;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.45rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.subtitle {
+  margin: 0.15rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+}
+
+.origin-badge {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  padding: 0.25rem 0.55rem;
+  border-radius: 999px;
+}
+
+.tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem;
+  padding: 0.3rem;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-bottom: 1rem;
+}
+
+.tab-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-weight: 600;
+  padding: 0.55rem 0.9rem;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.tab-btn[aria-selected="true"] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.15rem;
+  margin-bottom: 1rem;
+}
+
+.card-title {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.banner {
+  padding: 0.75rem 0.9rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  margin-bottom: 1rem;
+  font-size: 0.88rem;
+}
+
+.banner-ok {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+  border-color: var(--ok-border);
+}
+
+.banner-warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border-color: var(--warn-border);
+}
+
+.banner-err {
+  background: var(--err-bg);
+  color: var(--err-text);
+  border-color: var(--err-border);
+}
+
+.dropzone {
+  border: 1.5px dashed var(--border);
+  border-radius: 8px;
+  padding: 0.85rem 1rem;
+  background: var(--surface-muted);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  margin-bottom: 0.85rem;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.dropzone.is-dragover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.dropzone-hint {
+  color: var(--text-muted);
+  font-size: 0.86rem;
+}
+
+.field {
+  margin-bottom: 0.85rem;
+}
+
+.field:last-child {
+  margin-bottom: 0;
+}
+
+label {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 600;
+  margin-bottom: 0.3rem;
+}
+
+.hint {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  margin-top: 0.25rem;
+}
+
+input[type="text"],
+input[type="password"],
+select,
+textarea {
+  width: 100%;
+  font-family: inherit;
+  font-size: 0.92rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 0.52rem 0.7rem;
+}
+
+textarea {
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  line-height: 1.45;
+  resize: vertical;
+  min-height: 170px;
+}
+
+input:focus,
+select:focus,
+textarea:focus,
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.mt-row {
+  margin-top: 0.9rem;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.85rem;
+}
+
+@media (max-width: 640px) {
+  .grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.btn {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  padding: 0.5rem 0.9rem;
+  border-radius: 7px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--surface-muted);
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.btn-sm {
+  padding: 0.35rem 0.65rem;
+  font-size: 0.82rem;
+}
+
+.file-input-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.meta-pill {
+  display: inline-block;
+  font-size: 0.8rem;
+  padding: 0.25rem 0.6rem;
+  border-radius: 6px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  margin-bottom: 0.75rem;
+}
+
+.unlock-box {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.9rem;
+  background: var(--surface-muted);
+}
+
+.unlock-box h3 {
+  margin: 0 0 0.45rem;
+  font-size: 0.92rem;
+}
+
+.divider-or {
+  text-align: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  margin: 0.5rem 0;
+}
+
+.footer-note {
+  margin-top: 1.5rem;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+</style>
+</head>
+<body>
+  <main class="app">
+    <header class="header">
+      <div>
+        <h1 class="title">Privado</h1>
+        <p class="subtitle">Local text encryption with YubiKey WebAuthn PRF &amp; Argon2id</p>
+      </div>
+      <span id="origin-badge" class="origin-badge"></span>
+    </header>
+
+    <div id="env-banner" class="banner banner-warn" hidden></div>
+
+    <div class="tabs" role="tablist" aria-label="Mode">
+      <button id="tab-decrypt" class="tab-btn" type="button" role="tab" aria-selected="true" aria-controls="panel-decrypt">Decrypt</button>
+      <button id="tab-encrypt" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-encrypt">Encrypt</button>
+    </div>
+
+    <!-- DECRYPT PANEL -->
+    <section id="panel-decrypt" role="tabpanel" aria-labelledby="tab-decrypt">
+      <div class="card">
+        <h2 class="card-title">1. Load Encrypted Text File</h2>
+        <div id="dec-dropzone" class="dropzone">
+          <span id="dec-file-label" class="dropzone-hint">Drop a <code>.privado.txt</code> file here, choose a file, or paste below.</span>
+          <div class="row">
+            <input id="dec-file-input" class="file-input-hidden" type="file" accept=".txt,.privado,text/plain">
+            <button id="dec-choose-btn" class="btn btn-sm" type="button">Choose file</button>
+            <button id="dec-clear-input-btn" class="btn btn-sm" type="button">Clear</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="dec-ciphertext">Encrypted file text</label>
+          <textarea id="dec-ciphertext" spellcheck="false" placeholder="-----BEGIN PRIVADO ENCRYPTED FILE-----&#10;...&#10;-----END PRIVADO ENCRYPTED FILE-----"></textarea>
+        </div>
+        <div id="dec-parse-status" class="meta-pill" hidden></div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">2. Unlock with Either Option (1 of 2)</h2>
+        <div class="grid-2">
+          <div class="unlock-box">
+            <h3>Option A: YubiKey (Passkey PRF)</h3>
+            <p class="hint">Tap your YubiKey when prompted. No password required.</p>
+            <button id="dec-yubikey-btn" class="btn btn-primary" type="button" disabled>Decrypt with YubiKey</button>
+          </div>
+          <div class="unlock-box">
+            <h3>Option B: Password (Argon2id)</h3>
+            <div class="field">
+              <label for="dec-password">Password / passphrase</label>
+              <input id="dec-password" type="password" autocomplete="current-password" placeholder="Enter your password">
+            </div>
+            <button id="dec-password-btn" class="btn btn-primary" type="button" disabled>Decrypt with Password</button>
+          </div>
+        </div>
+        <div id="dec-status" class="banner" role="status" aria-live="polite" hidden></div>
+      </div>
+
+      <div id="dec-result-card" class="card" hidden>
+        <h2 class="card-title">3. Decrypted Text</h2>
+        <div class="field">
+          <label for="dec-plaintext">Plaintext (editable)</label>
+          <textarea id="dec-plaintext" spellcheck="false"></textarea>
+        </div>
+        <div class="row">
+          <button id="dec-copy-btn" class="btn btn-sm" type="button">Copy text</button>
+          <button id="dec-download-btn" class="btn btn-sm" type="button">Download .txt</button>
+          <button id="dec-reencrypt-btn" class="btn btn-sm btn-primary" type="button">Re-encrypt edited text</button>
+          <button id="dec-lock-btn" class="btn btn-sm" type="button">Lock &amp; clear</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ENCRYPT PANEL -->
+    <section id="panel-encrypt" role="tabpanel" aria-labelledby="tab-encrypt" hidden>
+      <div class="card">
+        <h2 class="card-title">1. Plaintext Content</h2>
+        <div id="enc-dropzone" class="dropzone">
+          <span id="enc-file-label" class="dropzone-hint">Drop a UTF-8 text file here, choose a file, or type/paste below.</span>
+          <div class="row">
+            <input id="enc-file-input" class="file-input-hidden" type="file" accept=".txt,.md,.json,.csv,.yaml,.yml,.log,text/plain">
+            <button id="enc-choose-btn" class="btn btn-sm" type="button">Choose file</button>
+            <button id="enc-clear-input-btn" class="btn btn-sm" type="button">Clear</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="enc-filename">Output base filename</label>
+          <input id="enc-filename" type="text" value="secret.txt" placeholder="secret.txt">
+        </div>
+        <div class="field">
+          <label for="enc-plaintext">Text to encrypt</label>
+          <textarea id="enc-plaintext" spellcheck="false" placeholder="Type or paste the text you want to encrypt..."></textarea>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">2. Configure Both Recovery Methods</h2>
+        <p class="hint">Every encrypted file is wrapped for both your password and your YubiKey, so either one alone can decrypt it later.</p>
+
+        <div class="unlock-box field">
+          <h3>YubiKey Passkey (PRF)</h3>
+          <div class="field">
+            <label for="enc-passkey-select">Passkey to use</label>
+            <select id="enc-passkey-select"></select>
+            <p class="hint">Passkeys are bound to this origin (<span id="enc-origin-inline"></span>). Use a remembered passkey, discover an existing one on your YubiKey, or register a new reusable passkey.</p>
+          </div>
+          <div class="row">
+            <input id="enc-new-label" type="text" value="My YubiKey" placeholder="Passkey label (e.g. YubiKey 5C)" aria-label="New passkey label">
+            <button id="enc-register-btn" class="btn btn-sm" type="button">Register new YubiKey passkey</button>
+            <button id="enc-forget-btn" class="btn btn-sm" type="button" hidden>Forget saved entry</button>
+          </div>
+        </div>
+
+        <div class="unlock-box">
+          <h3>Long Password (Argon2id · 64 MiB)</h3>
+          <div class="grid-2">
+            <div class="field">
+              <label for="enc-password">Password (minimum 12 characters)</label>
+              <input id="enc-password" type="password" autocomplete="new-password" placeholder="Enter a long passphrase">
+            </div>
+            <div class="field">
+              <label for="enc-password-confirm">Confirm password</label>
+              <input id="enc-password-confirm" type="password" autocomplete="new-password" placeholder="Re-enter passphrase">
+            </div>
+          </div>
+        </div>
+
+        <div class="row mt-row">
+          <button id="enc-submit-btn" class="btn btn-primary" type="button">Encrypt File (Tap YubiKey + Argon2id)</button>
+        </div>
+        <div id="enc-status" class="banner" role="status" aria-live="polite" hidden></div>
+      </div>
+
+      <div id="enc-result-card" class="card" hidden>
+        <h2 class="card-title">3. Encrypted Output</h2>
+        <div class="field">
+          <label for="enc-output">Privado encrypted file</label>
+          <textarea id="enc-output" readonly spellcheck="false"></textarea>
+        </div>
+        <div class="row">
+          <button id="enc-copy-btn" class="btn btn-sm" type="button">Copy encrypted text</button>
+          <button id="enc-download-btn" class="btn btn-sm btn-primary" type="button">Download .privado.txt</button>
+        </div>
+      </div>
+    </section>
+
+    <p class="footer-note">
+      All cryptography runs locally in your browser (AES-256-GCM, Argon2id, HKDF-SHA-256, WebAuthn PRF). Nothing leaves your device.
+    </p>
+  </main>
+  <script>(()=>{function $e(e){return e instanceof Uint8Array||ArrayBuffer.isView(e)&&e.constructor.name==="Uint8Array"&&"BYTES_PER_ELEMENT"in e&&e.BYTES_PER_ELEMENT===1}var he=e=>e?`"${e}" `:"";function j(e,t=""){if(typeof e!="number")throw new TypeError(he(t)+"expected number, got "+typeof e);if(!Number.isSafeInteger(e)||e<0)throw new RangeError(he(t)+"expected integer >= 0, got "+e);return e}function N(e,t,n=""){if($e(e)&&(t===void 0||e.length===t))return e;t!==void 0&&j(t,"length");let r=$e(e),i=t!==void 0?` of length ${t}`:"",o=r?`length=${e.length}`:`type=${typeof e}`,c=he(n)+"expected Uint8Array"+i+", got "+o;throw r?new RangeError(c):new TypeError(c)}function ye(e){return Uint8Array.from(N(e))}var Tt=(e,t)=>{if(e===null||typeof e!="object"||Array.isArray(e))throw new TypeError((t==="object"?"":`"${t}" `)+"expected object, got type="+typeof e)},Oe=(e,t)=>{Tt(e,t);let n=Object.getPrototypeOf(e);if(n!==Object.prototype&&n!==null)throw new TypeError(`"${t}" expected plain object`);if(Object.hasOwn(e,"__proto__"))throw new TypeError(`"${t}.__proto__" is not allowed`)};function we(e,t=!0){if(e.destroyed)throw new Error("hash was destroyed");if(t&&e.finished)throw new Error("digest() was already called")}function Ne(e,t){N(e,void 0,"output");let n=t.outputLen;if(!(e.length>=n))throw new RangeError('"output" expected length >= '+n)}function ee(e){return new Uint8Array(e.buffer,e.byteOffset,e.byteLength)}function M(e){return new Uint32Array(e.buffer,e.byteOffset,Math.floor(e.byteLength/4))}function L(...e){for(let t=0;t<e.length;t++)e[t].fill(0)}var _e=new Uint8Array(new Uint32Array([287454020]).buffer)[0]===68;function Me(e){return e<<24&4278190080|e<<8&16711680|e>>>8&65280|e>>>24&255}var U=_e?e=>e:e=>Me(e)>>>0;function Bt(e){for(let t=0;t<e.length;t++)e[t]=Me(e[t]);return e}var C=_e?e=>e:Bt;function Fe(e){let t=globalThis;if(typeof t.scheduler?.yield=="function"){let n=t.scheduler.yield();return e&&n.catch(e),n}return new Promise(n=>t.setTimeout(n,0))}function Ut(e){if(typeof e!="string")throw new TypeError("string expected");let t=new TextEncoder().encode(e);try{return new Uint8Array(t)}finally{L(t)}}function ie(e,t=""){return typeof e=="string"?Ut(e):N(e,void 0,t)}function te(e,t,n="opts"){return Oe(e,"defaults"),t!==void 0&&Oe(t,n),Object.assign(Object.create(null),e,t)}function Ke(e,t={}){if(typeof e!="function")throw new TypeError('"hashCons" expected function, got type='+typeof e);t=te({},t,"info");let n=(i,o)=>e(o).update(i).digest(),r=e(void 0);return n.outputLen=r.outputLen,n.blockLen=r.blockLen,n.canXOF=r.canXOF,n.create=i=>e(i),Object.assign(n,t),Object.freeze(n)}var Ye=Uint8Array.from([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,14,10,4,8,9,15,13,6,1,12,0,2,11,7,5,3,11,8,12,0,5,2,15,13,10,14,3,6,7,1,9,4,7,9,3,1,13,12,11,14,2,6,5,10,4,0,15,8,9,0,5,7,2,4,10,15,14,1,11,12,6,8,3,13,2,12,6,10,0,11,8,3,4,13,7,5,15,14,1,9,12,5,1,15,14,13,4,10,0,7,6,3,9,2,8,11,13,11,7,14,12,1,3,9,5,0,15,4,8,6,2,10,6,15,14,9,11,3,0,8,12,2,13,7,1,4,10,5,10,2,8,4,7,6,1,5,15,11,9,14,3,12,13,0,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,14,10,4,8,9,15,13,6,1,12,0,2,11,7,5,3,11,8,12,0,5,2,15,13,10,14,3,6,7,1,9,4,7,9,3,1,13,12,11,14,2,6,5,10,4,0,15,8,9,0,5,7,2,4,10,15,14,1,11,12,6,8,3,13,2,12,6,10,0,11,8,3,4,13,7,5,15,14,1,9]);var He=e=>e/2**32|0,We=e=>e>>>0;var me=(e,t,n)=>e>>>n|t<<32-n,ge=(e,t,n)=>e<<32-n|t>>>n,Ge=(e,t,n)=>e<<64-n|t>>>n-32,je=(e,t,n)=>e>>>n-32|t<<64-n,ze=(e,t)=>t,Ve=(e,t)=>e;function be(e,t,n,r){let i=(t>>>0)+(r>>>0);return{h:e+n+(i/2**32|0)|0,l:i|0}}var xe=(e,t,n)=>(e>>>0)+(t>>>0)+(n>>>0),ve=(e,t,n,r)=>t+n+r+(e/2**32|0)|0;var T=Uint32Array.from([4089235720,1779033703,2227873595,3144134277,4271175723,1013904242,1595750129,2773480762,2917565137,1359893119,725511199,2600822924,4215389547,528734635,327033209,1541459225]),l=new Uint32Array(32);function F(e,t,n,r,i,o){let c=i[o],a=i[o+1],d=l[2*e],f=l[2*e+1],u=l[2*t],y=l[2*t+1],h=l[2*n],w=l[2*n+1],p=l[2*r],g=l[2*r+1],m=xe(d,u,c);f=ve(m,f,y,a),d=m|0;let v=g^f,E=p^d;g=ze(v,E),p=Ve(v,E),{h:w,l:h}=be(w,h,g,p),v=y^w,E=u^h,y=me(v,E,24),u=ge(v,E,24),l[2*e]=d,l[2*e+1]=f,l[2*t]=u,l[2*t+1]=y,l[2*n]=h,l[2*n+1]=w,l[2*r]=p,l[2*r+1]=g}function K(e,t,n,r,i,o){let c=i[o],a=i[o+1],d=l[2*e],f=l[2*e+1],u=l[2*t],y=l[2*t+1],h=l[2*n],w=l[2*n+1],p=l[2*r],g=l[2*r+1],m=xe(d,u,c);f=ve(m,f,y,a),d=m|0;let v=g^f,E=p^d;g=me(v,E,16),p=ge(v,E,16),{h:w,l:h}=be(w,h,g,p),v=y^w,E=u^h,y=Ge(v,E,63),u=je(v,E,63),l[2*e]=d,l[2*e+1]=f,l[2*t]=u,l[2*t+1]=y,l[2*n]=h,l[2*n+1]=w,l[2*r]=p,l[2*r+1]=g}function It(e,t={},n,r,i){if(j(n),e<=0||e>n)throw new Error('"dkLen" must be 1..'+n+", got "+e);let{key:o,salt:c,personalization:a}=t;if(o!==void 0&&(o.length<1||o.length>n))throw new Error('"key" expected to be undefined or of length=1..'+n);c!==void 0&&N(c,r,"salt"),a!==void 0&&N(a,i,"personalization")}var Ee=class{buffer;buffer32;finished=!1;destroyed=!1;length=0;pos=0;blockLen;outputLen;canXOF=!1;constructor(t,n){j(t),j(n),this.blockLen=t,this.outputLen=n,this.buffer=new Uint8Array(t),this.buffer32=M(this.buffer)}update(t){we(this),N(t);let{blockLen:n,buffer:r,buffer32:i}=this,o=t.length,c=t.byteOffset,a=t.buffer;for(let d=0;d<o;){this.pos===n&&(C(i),this.compress(i,0,!1),C(i),this.pos=0);let f=Math.min(n-this.pos,o-d),u=c+d;if(f===n&&!(u%4)&&d+f<o){let y=new Uint32Array(a,u,Math.floor((o-d)/4));C(y);for(let h=0;d+n<o;h+=i.length,d+=n)this.length+=n,this.compress(y,h,!1);C(y);continue}r.set(d===0&&f===o?t:t.subarray(d,d+f),this.pos),this.pos+=f,this.length+=f,d+=f}return this}digestInto(t){if(we(this),Ne(t,this),t.byteOffset&3)throw new RangeError('"output" expected 4-byte aligned byteOffset, got '+t.byteOffset);let{pos:n,buffer32:r}=this;this.finished=!0,this.buffer.fill(0,n),C(r),this.compress(r,0,!0),C(r);let i=this.get(),o=t===this.buffer?r:M(t),c=Math.floor(this.outputLen/4);for(let u=0;u<c;u++)o[u]=U(i[u]);let a=this.outputLen%4;if(!a)return;let d=c*4,f=i[c];for(let u=0;u<a;u++)t[d+u]=f>>>8*u}digest(){let{buffer:t,outputLen:n}=this;this.digestInto(t);let r=t.slice(0,n);return this.destroy(),r}_cloneInto(t){let{buffer:n,length:r,finished:i,destroyed:o,outputLen:c,pos:a}=this;return t||=new this.constructor({dkLen:c}),t.set(...this.get()),t.buffer.set(n),t.destroyed=o,t.finished=i,t.length=r,t.pos=a,t.outputLen=c,t}clone(){return this._cloneInto()}},ke=class extends Ee{v0l=T[0]|0;v0h=T[1]|0;v1l=T[2]|0;v1h=T[3]|0;v2l=T[4]|0;v2h=T[5]|0;v3l=T[6]|0;v3h=T[7]|0;v4l=T[8]|0;v4h=T[9]|0;v5l=T[10]|0;v5h=T[11]|0;v6l=T[12]|0;v6h=T[13]|0;v7l=T[14]|0;v7h=T[15]|0;constructor(t={}){t=te({},t);let n=t.dkLen===void 0?64:t.dkLen;super(128,n),It(n,t,64,16,16);let{key:r,personalization:i,salt:o}=t,c=0;if(r!==void 0&&(N(r,void 0,"key"),c=r.length),this.v0l^=this.outputLen|c<<8|65536|1<<24,o!==void 0){N(o,void 0,"salt");let a=M(ye(o));this.v4l^=U(a[0]),this.v4h^=U(a[1]),this.v5l^=U(a[2]),this.v5h^=U(a[3])}if(i!==void 0){N(i,void 0,"personalization");let a=M(ye(i));this.v6l^=U(a[0]),this.v6h^=U(a[1]),this.v7l^=U(a[2]),this.v7h^=U(a[3])}if(r!==void 0){let a=new Uint8Array(this.blockLen);a.set(r),this.update(a),L(a)}}get(){let{v0l:t,v0h:n,v1l:r,v1h:i,v2l:o,v2h:c,v3l:a,v3h:d,v4l:f,v4h:u,v5l:y,v5h:h,v6l:w,v6h:p,v7l:g,v7h:m}=this;return[t,n,r,i,o,c,a,d,f,u,y,h,w,p,g,m]}set(t,n,r,i,o,c,a,d,f,u,y,h,w,p,g,m){this.v0l=t|0,this.v0h=n|0,this.v1l=r|0,this.v1h=i|0,this.v2l=o|0,this.v2h=c|0,this.v3l=a|0,this.v3h=d|0,this.v4l=f|0,this.v4h=u|0,this.v5l=y|0,this.v5h=h|0,this.v6l=w|0,this.v6h=p|0,this.v7l=g|0,this.v7h=m|0}compress(t,n,r){let{v0l:i,v0h:o,v1l:c,v1h:a,v2l:d,v2h:f,v3l:u,v3h:y,v4l:h,v4h:w,v5l:p,v5h:g,v6l:m,v6h:v,v7l:E,v7h:S}=this;l[0]=i,l[1]=o,l[2]=c,l[3]=a,l[4]=d,l[5]=f,l[6]=u,l[7]=y,l[8]=h,l[9]=w,l[10]=p,l[11]=g,l[12]=m,l[13]=v,l[14]=E,l[15]=S,l.set(T,16);let I=We(this.length),D=He(this.length);l[24]=T[8]^I,l[25]=T[9]^D,r&&(l[28]=~l[28],l[29]=~l[29]);let k=0,A=Ye;for(let G=0;G<12;G++)F(0,4,8,12,t,n+2*A[k++]),K(0,4,8,12,t,n+2*A[k++]),F(1,5,9,13,t,n+2*A[k++]),K(1,5,9,13,t,n+2*A[k++]),F(2,6,10,14,t,n+2*A[k++]),K(2,6,10,14,t,n+2*A[k++]),F(3,7,11,15,t,n+2*A[k++]),K(3,7,11,15,t,n+2*A[k++]),F(0,5,10,15,t,n+2*A[k++]),K(0,5,10,15,t,n+2*A[k++]),F(1,6,11,12,t,n+2*A[k++]),K(1,6,11,12,t,n+2*A[k++]),F(2,7,8,13,t,n+2*A[k++]),K(2,7,8,13,t,n+2*A[k++]),F(3,4,9,14,t,n+2*A[k++]),K(3,4,9,14,t,n+2*A[k++]);this.v0l^=l[0]^l[16],this.v0h^=l[1]^l[17],this.v1l^=l[2]^l[18],this.v1h^=l[3]^l[19],this.v2l^=l[4]^l[20],this.v2h^=l[5]^l[21],this.v3l^=l[6]^l[22],this.v3h^=l[7]^l[23],this.v4l^=l[8]^l[24],this.v4h^=l[9]^l[25],this.v5l^=l[10]^l[26],this.v5h^=l[11]^l[27],this.v6l^=l[12]^l[28],this.v6h^=l[13]^l[29],this.v7l^=l[14]^l[30],this.v7h^=l[15]^l[31],L(l)}destroy(){this.destroyed=!0,L(this.buffer32),this.set(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0)}},q=Ke(e=>new ke(e));var ae={Argon2d:0,Argon2i:1,Argon2id:2},re=4,Xe=(e,t="")=>e===void 0?Uint8Array.of():ie(e,t),P=new Uint32Array(256);function Y(e,t,n,r){let i=P[2*e],o=P[2*e+1],c=P[2*t],a=P[2*t+1],d=P[2*n],f=P[2*n+1],u=P[2*r],y=P[2*r+1],h=0,w=0,p=0,g=0,m=0;h=Math.imul(i,c),w=((i>>>0)*(c>>>0)-(h>>>0))/4294967296+.5|0,p=(i>>>0)+(c>>>0)+(h<<1>>>0),o=o+a+(w<<1|h>>>31)+(p/4294967296|0)|0,i=p|0,g=y^o,m=u^i,y=m,u=g,h=Math.imul(d,u),w=((d>>>0)*(u>>>0)-(h>>>0))/4294967296+.5|0,p=(d>>>0)+(u>>>0)+(h<<1>>>0),f=f+y+(w<<1|h>>>31)+(p/4294967296|0)|0,d=p|0,g=a^f,m=c^d,a=g>>>24|m<<8,c=g<<8|m>>>24,h=Math.imul(i,c),w=((i>>>0)*(c>>>0)-(h>>>0))/4294967296+.5|0,p=(i>>>0)+(c>>>0)+(h<<1>>>0),o=o+a+(w<<1|h>>>31)+(p/4294967296|0)|0,i=p|0,g=y^o,m=u^i,y=g>>>16|m<<16,u=g<<16|m>>>16,h=Math.imul(d,u),w=((d>>>0)*(u>>>0)-(h>>>0))/4294967296+.5|0,p=(d>>>0)+(u>>>0)+(h<<1>>>0),f=f+y+(w<<1|h>>>31)+(p/4294967296|0)|0,d=p|0,g=a^f,m=c^d,a=g<<1|m>>>31,c=g>>>31|m<<1,P[2*e]=i,P[2*e+1]=o,P[2*t]=c,P[2*t+1]=a,P[2*n]=d,P[2*n+1]=f,P[2*r]=u,P[2*r+1]=y}function qe(e,t,n,r,i,o,c,a,d,f,u,y,h,w,p,g){Y(e,i,d,h),Y(t,o,f,w),Y(n,c,u,p),Y(r,a,y,g),Y(e,o,u,g),Y(t,c,y,h),Y(n,a,d,w),Y(r,i,f,p)}function ne(e,t,n,r,i){if(i)for(let o=0;o<256;o++){let c=e[t+o]^e[n+o];P[o]=c,e[r+o]^=c}else for(let o=0;o<256;o++){let c=e[t+o]^e[n+o];P[o]=c,e[r+o]=c}for(let o=0;o<128;o+=16)qe(o,o+1,o+2,o+3,o+4,o+5,o+6,o+7,o+8,o+9,o+10,o+11,o+12,o+13,o+14,o+15);for(let o=0;o<16;o+=2)qe(o,o+1,o+16,o+17,o+32,o+33,o+48,o+49,o+64,o+65,o+80,o+81,o+96,o+97,o+112,o+113);for(let o=0;o<256;o++)e[r+o]^=P[o];L(P)}function Ae(e,t){let n=ee(e),r=new Uint32Array(1),i=ee(r);if(r[0]=U(t),t<=64)return q.create({dkLen:t}).update(i).update(n).digest();let o=new Uint8Array(t),c=q.create({}).update(i).update(n).digest(),a=0;for(o.set(c.subarray(0,32)),a+=32;t-a>64;a+=32){let d=q.create({}).update(c);d.digestInto(c),d.destroy(),o.set(c.subarray(0,32),a)}return o.set(q(c,{dkLen:t-a}),a),L(c,r),o}function Lt(e,t,n,r,i,o,c=!1){let a;e===0?t===0?a=i-1:c?a=t*r+i-1:a=t*r+(i==0?-1:0):c?a=n-r+i-1:a=n-r+(i==0?-1:0);let d=e!==0&&t!==re-1?(t+1)*r:0,f=Math.imul(o,o),u=((o>>>0)*(o>>>0)-(f>>>0))/4294967296+.5|0,y=Math.imul(a,u),h=((a>>>0)*(u>>>0)-(y>>>0))/4294967296+.5|0,w=a-1-h;return(d+w)%n}var Dt=Math.pow(2,32),Je=1024**2,Rt=Je*1024;function H(e){return Number.isSafeInteger(e)&&e>=0&&e<Dt}function Ct(e={}){e=te({},e);let t={t:3,m:Je,p:1,version:19,dkLen:32,maxmem:Rt,asyncTick:10};for(let[f,u]of Object.entries(e))u!==void 0&&(t[f]=u);let{dkLen:n,p:r,m:i,t:o,version:c,onProgress:a,asyncTick:d}=t;if(!H(n)||n<4)throw new Error('"dkLen" must be 4..');if(!H(r)||r<1||r>=Math.pow(2,24))throw new Error('"p" must be 1..2^24');if(!H(i))throw new Error('"m" must be 0..2^32');if(!H(o)||o<1)throw new Error('"t" (iterations) must be 1..2^32');if(a!==void 0&&typeof a!="function")throw new Error('"onProgress" must be a function');if(j(d,"asyncTick"),!H(i)||i<8*r)throw new Error('"m" (memory) must be at least 8*p bytes');if(c!==16&&c!==19)throw new Error('"version" must be 0x10 or 0x13, got '+c);return t}function $t(e,t,n,r){let i=[],o=new Uint32Array(1),c=ee(o),a,d,f=!1,u=(y,h)=>(typeof y=="string"&&i.push(h),h);try{let y=u(e,ie(e,"password")),h=u(t,ie(t,"salt"));if(!H(y.length))throw new Error('"password" must be less of length 1..4Gb');if(!H(h.length)||h.length<8)throw new Error('"salt" must be of length 8..4Gb');if(!Object.values(ae).includes(n))throw new Error('"type" was invalid');let{p:w,dkLen:p,m:g,t:m,version:v,key:E,personalization:S,maxmem:I,onProgress:D,asyncTick:k}=Ct(r),A=E;E=u(A,Xe(A,"key"));let G=S;S=u(G,Xe(G,"personalization")),a=q.create();for(let V of[w,p,g,m,v,n])o[0]=U(V),a.update(c);for(let V of[y,h,E,S])o[0]=U(V.length),a.update(c).update(V);return d=new Uint32Array(18),a.digestInto(ee(d)),f=!0,{H0:d,p:w,dkLen:p,m:g,t:m,version:v,maxmem:I,onProgress:D,asyncTick:k}}finally{a&&a.destroy(),L(o,...i),!f&&d&&L(d)}}function Ot(e,t,n,r){let{H0:i,p:o,dkLen:c,m:a,t:d,version:f,maxmem:u,onProgress:y,asyncTick:h}=$t(e,t,n,r);try{let w=o,p=4*o*Math.floor(a/(re*o)),g=Math.floor(p/o),m=Math.floor(g/re),v=p*1024;if(!H(u))throw new Error('"maxmem" expected <2**32, got '+u);if(v>u)throw new Error('"maxmem" limit was hit: memUsed(mP*1024)='+v+", maxmem="+u);let E=new Uint32Array(v/4);for(let I=0;I<o;I++){let D=256*g*I;i[17]=U(I),i[16]=U(0),E.set(C(M(Ae(i,1024))),D),i[16]=U(1),E.set(C(M(Ae(i,1024))),D+256)}let S=()=>{};if(y){let I=d*re*o*m-2*o,D=Math.max(Math.floor(I/1e4),1),k=0;S=()=>{k++,y&&(!(k%D)||k===I)&&y(k/I)}}return{type:n,mP:p,p:o,t:d,version:f,B:E,laneLen:g,lanes:w,segmentLen:m,dkLen:c,perBlock:S,asyncTick:h}}finally{L(i)}}function Nt(e,t,n,r){let i=new Uint32Array(256);for(let c=0;c<t;c++)for(let a=0;a<256;a++)i[a]^=e[256*(n*c+n-1)+a];let o=Ae(C(i),r);return L(e,i),o}function*_t(e,t){let{type:n,mP:r,p:i,t:o,version:c,B:a,laneLen:d,lanes:f,segmentLen:u,perBlock:y}=e;t[262]=r,t[264]=o,t[266]=n;for(let h=0;h<o;h++){let w=h!==0&&c===19;t[256]=h;for(let p=0;p<re;p++){t[260]=p;let g=n==ae.Argon2i||n==ae.Argon2id&&h===0&&p<2;for(let m=0;m<i;m++){t[258]=m,t[268]=0;let v=0;h===0&&p===0&&(v=2,g&&(t[268]++,ne(t,256,2*256,0,!1),ne(t,0,2*256,0,!1)));let E=m*d+p*u+v;for(let S=v;S<u;S++,E++){y();let I=E%d?E-1:E+d-1,D,k;if(g){let X=S%128;X===0&&(t[268]++,ne(t,256,2*256,0,!1),ne(t,0,2*256,0,!1)),D=t[2*X],k=t[2*X+1]}else{let X=256*I;D=a[X],k=a[X+1]}let A=h===0&&p===0?m:k%f,G=Lt(h,p,d,u,S,D,A==m),V=d*A+G;ne(a,256*I,256*V,E*256,w),yield}}}}L(t)}async function Mt(e,t,n,r){let i=Ot(t,n,e,r),o=new Uint32Array(3*256),c=_t(i,o),a=()=>L(o,i.B),d=Date.now();for(;!c.next().done;){let f=Date.now()-d;f>=0&&f<i.asyncTick||(await Fe(a),d=Date.now())}return Nt(i.B,i.p,i.laneLen,i.dkLen)}var Ze=(e,t,n={})=>Mt(ae.Argon2id,e,t,n);var se="-----BEGIN PRIVADO ENCRYPTED FILE-----",ce="-----END PRIVADO ENCRYPTED FILE-----";var R={minM:8192,maxM:524288,minT:1,maxT:20,minP:1,maxP:8},Ft=/^[A-Za-z0-9_-]+$/,Pe=new TextEncoder,Kt=new TextDecoder("utf-8",{fatal:!0});function B(e){if(!(e instanceof Uint8Array))throw new TypeError("Expected Uint8Array for base64url encoding");let t="",n=32768;for(let r=0;r<e.length;r+=n)t+=String.fromCharCode(...e.subarray(r,r+n));return btoa(t).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}function $(e){if(typeof e!="string"||e.length===0||!Ft.test(e))throw new Error("Invalid base64url string");if(e.length%4===1)throw new Error("Invalid base64url length");let t=e.replace(/-/g,"+").replace(/_/g,"/");for(;t.length%4!==0;)t+="=";let n=atob(t),r=new Uint8Array(n.length);for(let i=0;i<n.length;i+=1)r[i]=n.charCodeAt(i);if(B(r)!==e)throw new Error("Non-canonical base64url encoding");return r}function Yt(e,t=76){if(typeof e!="string"||t<1)throw new TypeError("Invalid wrapLines arguments");let n=[];for(let r=0;r<e.length;r+=t)n.push(e.slice(r,r+t));return n.join(`
+`)}function et(e){if(!e||typeof e!="object")throw new Error("Missing Argon2 parameters");let{m:t,t:n,p:r}=e;return Te({m:t,t:n,p:r}),`id,v=19,m=${t},t=${n},p=${r}`}function Te({m:e,t,p:n}){if(!Number.isInteger(e)||e<R.minM||e>R.maxM)throw new Error(`Argon2 memory parameter out of allowed range (${R.minM}-${R.maxM})`);if(!Number.isInteger(t)||t<R.minT||t>R.maxT)throw new Error(`Argon2 time parameter out of allowed range (${R.minT}-${R.maxT})`);if(!Number.isInteger(n)||n<R.minP||n>R.maxP)throw new Error(`Argon2 parallelism parameter out of allowed range (${R.minP}-${R.maxP})`)}function Ht(e){if(typeof e!="string")throw new Error("Invalid Argon2 parameters");let t=/^id,v=19,m=(\d+),t=(\d+),p=(\d+)$/.exec(e.trim());if(!t)throw new Error("Unsupported or malformed Argon2 parameters");let n=Number(t[1]),r=Number(t[2]),i=Number(t[3]);return Te({m:n,t:r,p:i}),{m:n,t:r,p:i}}function Be(e){let t=["PRIVADO-ENCRYPTED-FILE",`version: ${e.version}`,`argon2-params: ${et(e.argon2Params)}`,`argon2-salt: ${B(e.argon2Salt)}`,`pw-wrapped-dek: ${B(e.pwWrappedDek)}`,`prf-cred-id: ${B(e.prfCredId)}`,`prf-salt: ${B(e.prfSalt)}`,`prf-wrapped-dek: ${B(e.prfWrappedDek)}`,`aes-gcm-nonce: ${B(e.aesGcmNonce)}`].join(`
+`);return Pe.encode(t)}function tt(e){return nt(e),[se,`version: ${e.version}`,"",`argon2-params: ${et(e.argon2Params)}`,`argon2-salt: ${B(e.argon2Salt)}`,`pw-wrapped-dek: ${B(e.pwWrappedDek)}`,"",`prf-cred-id: ${B(e.prfCredId)}`,`prf-salt: ${B(e.prfSalt)}`,`prf-wrapped-dek: ${B(e.prfWrappedDek)}`,"",`aes-gcm-nonce: ${B(e.aesGcmNonce)}`,"ciphertext:",Yt(B(e.ciphertext),76),ce,""].join(`
+`)}function nt(e){if(!e||e.version!==1)throw new Error("Unsupported Privado file version");if(Te(e.argon2Params),!(e.argon2Salt instanceof Uint8Array)||e.argon2Salt.length<16||e.argon2Salt.length>64)throw new Error("Invalid argon2-salt length");if(!(e.pwWrappedDek instanceof Uint8Array)||e.pwWrappedDek.length!==60)throw new Error("Invalid pw-wrapped-dek length");if(!(e.prfCredId instanceof Uint8Array)||e.prfCredId.length<1||e.prfCredId.length>1024)throw new Error("Invalid prf-cred-id length");if(!(e.prfSalt instanceof Uint8Array)||e.prfSalt.length!==32)throw new Error("Invalid prf-salt length");if(!(e.prfWrappedDek instanceof Uint8Array)||e.prfWrappedDek.length!==60)throw new Error("Invalid prf-wrapped-dek length");if(!(e.aesGcmNonce instanceof Uint8Array)||e.aesGcmNonce.length!==12)throw new Error("Invalid aes-gcm-nonce length");if(!(e.ciphertext instanceof Uint8Array)||e.ciphertext.length<16)throw new Error("Invalid ciphertext length")}var Qe=["version","argon2-params","argon2-salt","pw-wrapped-dek","prf-cred-id","prf-salt","prf-wrapped-dek","aes-gcm-nonce"];function rt(e){if(typeof e!="string")throw new Error("Encrypted input must be text");let t=Pe.encode(e).length;if(t===0)throw new Error("Encrypted file is empty");if(t>15728640)throw new Error("Encrypted file exceeds maximum supported size");let r=e.replace(/\r\n?/g,`
+`).split(`
+`),i=-1,o=-1;for(let w=0;w<r.length;w+=1){let p=r[w].trim();if(p!==""){if(p===se){i=w;break}throw new Error("Missing or invalid Privado file header")}}if(i===-1)throw new Error("Missing Privado file header");for(let w=r.length-1;w>i;w-=1){let p=r[w].trim();if(p!==""){if(p===ce){o=w;break}throw new Error("Missing or invalid Privado file footer")}}if(o===-1)throw new Error("Missing Privado file footer");let c=r.slice(i+1,o),a=new Map,d=[],f=!1;for(let w of c){let p=w.trim();if(f){if(p==="")throw new Error("Unexpected blank line inside ciphertext block");if(p===se||p===ce)throw new Error("Unexpected armor marker inside ciphertext block");d.push(p)}else{if(p==="")continue;if(p===se||p===ce)throw new Error("Unexpected nested armor marker");if(p==="ciphertext:"){f=!0;continue}let g=p.indexOf(":");if(g<=0)throw new Error("Malformed header line in encrypted file");let m=p.slice(0,g).trim(),v=p.slice(g+1).trim();if(!Qe.includes(m))throw new Error(`Unknown field in encrypted file: ${m}`);if(a.has(m))throw new Error(`Duplicate field in encrypted file: ${m}`);if(v.length===0)throw new Error(`Empty value for field: ${m}`);a.set(m,v)}}if(!f)throw new Error("Missing ciphertext block");for(let w of Qe)if(!a.has(w))throw new Error(`Missing required field: ${w}`);if(d.length===0)throw new Error("Empty ciphertext block");let u=a.get("version");if(!/^\d+$/.test(u))throw new Error("Invalid version number");let y=Number(u);if(y!==1)throw new Error(`Unsupported Privado file version: ${y}`);let h={version:y,argon2Params:Ht(a.get("argon2-params")),argon2Salt:$(a.get("argon2-salt")),pwWrappedDek:$(a.get("pw-wrapped-dek")),prfCredId:$(a.get("prf-cred-id")),prfSalt:$(a.get("prf-salt")),prfWrappedDek:$(a.get("prf-wrapped-dek")),aesGcmNonce:$(a.get("aes-gcm-nonce")),ciphertext:$(d.join(""))};return nt(h),h}function ot(e){return Kt.decode(e)}function J(e){return Pe.encode(e)}function W(e,t="document.txt"){if(typeof e!="string")return t;let n=e.split(/[/\\]/),r=n[n.length-1]??"";for(r=r.replace(/[\x00-\x1f\x7f<>:"|?*]/g,"").trim();r.startsWith(".");)r=r.slice(1).trim();return!r||r===".."?t:(r.length>120&&(r=r.slice(0,120)),r)}function it(e){let t=W(e,"secret.txt");return t.endsWith(".privado.txt")?t:t.endsWith(".txt")?`${t.slice(0,-4)}.privado.txt`:`${t}.privado.txt`}function Ue(e){let t=W(e,"decrypted.txt");if(t.endsWith(".privado.txt")){let n=t.slice(0,-12);return W(`${n}.txt`,"decrypted.txt")}if(t.endsWith(".privado")){let n=t.slice(0,-8);return W(`${n}.txt`,"decrypted.txt")}return t.endsWith(".txt")?t:`${t}.txt`}var de=Object.freeze({m:65536,t:3,p:1}),st=J("privado-v1-pw-wrap"),ct=J("privado-v1-prf-wrap"),Gt=J("privado-v1-prf-kek");function z(){let e=globalThis.crypto;if(!e||!e.subtle||typeof e.getRandomValues!="function")throw new Error("Web Crypto API is not available in this environment");return e}function le(e){let t=new Uint8Array(e);return z().getRandomValues(t),t}function O(e){e instanceof Uint8Array&&e.fill(0)}async function lt(e,t,n=de,r){if(typeof e!="string"||e.length===0)throw new Error("Password must not be empty");let{subtle:i}=z(),o=J(e),c=null;try{return c=await Ze(o,t,{m:n.m,t:n.t,p:n.p,dkLen:32,asyncTick:10,onProgress:r}),await i.importKey("raw",c,{name:"AES-GCM",length:256},!1,["encrypt","decrypt"])}finally{O(o),O(c)}}async function dt(e,t){if(!(e instanceof Uint8Array)||e.length!==32)throw new Error("Invalid PRF output length; expected 32 bytes");if(!(t instanceof Uint8Array)||t.length!==32)throw new Error("Invalid PRF salt length; expected 32 bytes");let{subtle:n}=z(),r=new Uint8Array(e);try{let i=await n.importKey("raw",r,"HKDF",!1,["deriveKey"]);return await n.deriveKey({name:"HKDF",hash:"SHA-256",salt:t,info:Gt},i,{name:"AES-GCM",length:256},!1,["encrypt","decrypt"])}finally{O(r)}}async function at(e,t,n){let{subtle:r}=z(),i=le(12),o=new Uint8Array(await r.encrypt({name:"AES-GCM",iv:i,additionalData:n},e,t)),c=new Uint8Array(12+o.length);return c.set(i,0),c.set(o,12),c}async function ut(e,t,n){if(!(t instanceof Uint8Array)||t.length!==60)throw new Error("Invalid wrapped DEK length");let{subtle:r}=z(),i=t.subarray(0,12),o=t.subarray(12),c=await r.decrypt({name:"AES-GCM",iv:i,additionalData:n},e,o),a=new Uint8Array(c);if(a.length!==32)throw O(a),new Error("Unwrapped DEK has unexpected length");return a}async function pt(e,t){let{subtle:n}=z(),r=await n.importKey("raw",t,{name:"AES-GCM",length:256},!1,["decrypt"]),i=Be(e),o=await n.decrypt({name:"AES-GCM",iv:e.aesGcmNonce,additionalData:i},r,e.ciphertext);return ot(new Uint8Array(o))}async function ft({plaintext:e,password:t,prfCredId:n,prfSalt:r,prfRawBytes:i,argon2Params:o=de,onArgon2Progress:c}){if(typeof e!="string")throw new TypeError("Plaintext must be a string");let a=J(e);if(a.length>10485760)throw new Error(`Plaintext exceeds maximum allowed size (${10485760} bytes)`);if(!(n instanceof Uint8Array)||n.length===0)throw new Error("Missing YubiKey credential ID");let{subtle:d}=z(),f=le(32),u=le(16),y=le(12);try{let h=await dt(i,r),w=await at(h,f,ct),p=await lt(t,u,o,c),g=await at(p,f,st),m={version:1,argon2Params:{...o},argon2Salt:u,pwWrappedDek:g,prfCredId:new Uint8Array(n),prfSalt:new Uint8Array(r),prfWrappedDek:w,aesGcmNonce:y,ciphertext:new Uint8Array(0)},v=Be(m),E=await d.importKey("raw",f,{name:"AES-GCM",length:256},!1,["encrypt"]),S=await d.encrypt({name:"AES-GCM",iv:y,additionalData:v},E,a);return m.ciphertext=new Uint8Array(S),{record:m,serialized:tt(m)}}finally{O(f),O(a)}}async function ht(e,t,n){let r=null;try{let i=await lt(t,e.argon2Salt,e.argon2Params,n);return r=await ut(i,e.pwWrappedDek,st),await pt(e,r)}finally{O(r)}}async function yt(e,t){let n=null;try{let r=await dt(t,e.prfSalt);return n=await ut(r,e.prfWrappedDek,ct),await pt(e,n)}finally{O(n)}}var Ie="privado.passkeys.v1";function Se(){let e=new Uint8Array(32);return globalThis.crypto.getRandomValues(e),e}async function wt(){if(!globalThis.isSecureContext)return{supported:!1,reason:"WebAuthn requires a secure context (https:// or http://localhost). Opening index.html directly via file:// is blocked by browsers.",prfHint:"unsupported"};if(!globalThis.crypto?.subtle)return{supported:!1,reason:"Web Crypto API (crypto.subtle) is unavailable in this browser.",prfHint:"unsupported"};if(typeof globalThis.PublicKeyCredential!="function"||!navigator.credentials)return{supported:!1,reason:"WebAuthn (PublicKeyCredential) is not supported in this browser.",prfHint:"unsupported"};let e="unknown";if(typeof globalThis.PublicKeyCredential.getClientCapabilities=="function")try{let t=await globalThis.PublicKeyCredential.getClientCapabilities();t&&typeof t["extension:prf"]=="boolean"&&(e=t["extension:prf"]?"supported":"unsupported")}catch{e="unknown"}return{supported:!0,reason:"",prfHint:e}}function oe(){try{let e=globalThis.localStorage?.getItem(Ie);if(!e)return[];let t=JSON.parse(e);if(!Array.isArray(t))return[];let n=[];for(let r of t)if(r&&typeof r=="object"&&typeof r.idB64=="string"&&typeof r.label=="string"&&typeof r.createdAt=="string")try{$(r.idB64),n.push({idB64:r.idB64,label:r.label.slice(0,64),createdAt:r.createdAt})}catch{}return n}catch{return[]}}function Le(e){let t=oe().filter(i=>i.idB64!==e.idB64),n=(e.label||"YubiKey").trim().slice(0,64)||"YubiKey",r=[{idB64:e.idB64,label:n,createdAt:e.createdAt||new Date().toISOString()},...t];try{globalThis.localStorage?.setItem(Ie,JSON.stringify(r))}catch{}return r}function mt(e){let t=oe().filter(n=>n.idB64!==e);try{globalThis.localStorage?.setItem(Ie,JSON.stringify(t))}catch{}return t}async function gt(e){let t=(e||"YubiKey").trim().slice(0,64)||"YubiKey",n=Se(),r=`${t}`,i=await navigator.credentials.create({publicKey:{rp:{name:"Privado"},user:{id:n,name:r,displayName:r},challenge:Se(),pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257},{type:"public-key",alg:-8}],authenticatorSelection:{authenticatorAttachment:"cross-platform",residentKey:"required",requireResidentKey:!0,userVerification:"preferred"},attestation:"none",extensions:{prf:{}}}});if(!i||!(i.rawId instanceof ArrayBuffer))throw new Error("Passkey creation did not return a valid credential");let o=typeof i.getClientExtensionResults=="function"?i.getClientExtensionResults():{};if(o?.prf&&o.prf.enabled===!1)throw new Error("This security key or browser reported that the WebAuthn PRF extension is not supported.");return{idB64:B(new Uint8Array(i.rawId)),label:t,prfConfirmed:o?.prf?.enabled===!0,createdAt:new Date().toISOString()}}async function De({credentialIdBytes:e=null,prfSalt:t}){if(!(t instanceof Uint8Array)||t.length!==32)throw new Error("Invalid PRF salt");let n={challenge:Se(),userVerification:"preferred",extensions:{prf:{eval:{first:t}}}};e instanceof Uint8Array&&e.length>0&&(n.allowCredentials=[{type:"public-key",id:e}]);let r=await navigator.credentials.get({publicKey:n});if(!r||!(r.rawId instanceof ArrayBuffer))throw new Error("YubiKey authentication did not return a credential assertion");let o=(typeof r.getClientExtensionResults=="function"?r.getClientExtensionResults():{})?.prf?.results?.first;if(!(o instanceof ArrayBuffer)||o.byteLength!==32)throw new Error("The YubiKey or browser did not return a 32-byte PRF secret. Ensure your browser and YubiKey firmware support WebAuthn PRF.");return{credentialIdBytes:new Uint8Array(r.rawId),prfRawBytes:new Uint8Array(o)}}function ue(e){if(!e)return"WebAuthn operation failed.";let t=e.name||"";return t==="NotAllowedError"?"YubiKey prompt was cancelled, timed out, or denied.":t==="InvalidStateError"?"This YubiKey already has a matching credential or cannot complete the request.":t==="NotSupportedError"?"This browser or YubiKey does not support the required WebAuthn PRF feature.":t==="SecurityError"?"WebAuthn security check failed. Ensure Privado is served over HTTPS or localhost.":e.message||"YubiKey operation failed."}var bt=12,Q="__discover__",s=e=>document.getElementById(e),x={env:{supported:!0,reason:"",prfHint:"unknown"},parsedRecord:null,decSourceFilename:"secret.privado.txt",encSourceFilename:"secret.txt",busy:!1};function b(e,t,n){if(!n){e.hidden=!0,e.textContent="",e.className="banner";return}e.hidden=!1,e.className=`banner banner-${t}`,e.textContent=n}function Re(e){let t=e==="decrypt";s("tab-decrypt").setAttribute("aria-selected",t?"true":"false"),s("tab-encrypt").setAttribute("aria-selected",t?"false":"true"),s("panel-decrypt").hidden=!t,s("panel-encrypt").hidden=t}function _(e){x.busy=e,s("enc-submit-btn").disabled=e||!x.env.supported,s("enc-register-btn").disabled=e||!x.env.supported,Ce()}function Ce(){let e=!!x.parsedRecord&&!x.busy;s("dec-password-btn").disabled=!e,s("dec-yubikey-btn").disabled=!e||!x.env.supported}function fe(e=null){let t=s("enc-passkey-select"),n=oe();t.replaceChildren();for(let i of n){let o=document.createElement("option");o.value=i.idB64;let c=i.idB64.slice(0,10);o.textContent=`${i.label} (${c}\u2026)`,t.appendChild(o)}let r=document.createElement("option");r.value=Q,r.textContent="Discover existing passkey on YubiKey (no saved ID)",t.appendChild(r),e&&n.some(i=>i.idB64===e)?t.value=e:n.length>0?t.value=n[0].idB64:t.value=Q,Pt()}function Pt(){let e=s("enc-passkey-select").value;s("enc-forget-btn").hidden=!e||e===Q}function pe(){let e=s("dec-ciphertext").value,t=s("dec-parse-status");if(!e.trim()){x.parsedRecord=null,t.hidden=!0,t.textContent="",Ce();return}try{let n=rt(e);x.parsedRecord=n;let r=Math.round(n.argon2Params.m/1024),i=B(n.prfCredId).slice(0,10);t.hidden=!1,t.textContent=`Valid Privado v${n.version} \xB7 Argon2id ${r} MiB (t=${n.argon2Params.t}, p=${n.argon2Params.p}) \xB7 YubiKey ${i}\u2026`}catch(n){x.parsedRecord=null,t.hidden=!1,t.textContent=`Format error: ${n.message}`}Ce()}async function xt(e,t){if(!e)throw new Error("No file selected");if(e.size>t)throw new Error(`File is too large (max ${Math.round(t/(1024*1024))} MiB).`);let n=await e.arrayBuffer();return new TextDecoder("utf-8",{fatal:!0}).decode(n)}function vt(e,t){let n=W(e,"file.txt"),r=new Blob([t],{type:"text/plain;charset=utf-8"}),i=URL.createObjectURL(r),o=document.createElement("a");o.href=i,o.download=n,o.rel="noopener",document.body.appendChild(o),o.click(),o.remove(),setTimeout(()=>URL.revokeObjectURL(i),1e3)}async function Et(e,t){try{await navigator.clipboard.writeText(e),b(t,"ok","Copied to clipboard.")}catch{b(t,"warn","Clipboard access was blocked; please copy from the text box manually.")}}function kt(e,t,n,r){n.addEventListener("click",()=>t.click()),t.addEventListener("change",async()=>{let i=t.files?.[0];t.value="",i&&await r(i)}),e.addEventListener("dragover",i=>{i.preventDefault(),e.classList.add("is-dragover")}),e.addEventListener("dragleave",()=>{e.classList.remove("is-dragover")}),e.addEventListener("drop",async i=>{i.preventDefault(),e.classList.remove("is-dragover");let o=i.dataTransfer?.files?.[0];o&&await r(o)})}async function zt(){let e=s("enc-status");if(!x.env.supported){b(e,"err",x.env.reason);return}_(!0),b(e,"warn","Follow your browser prompt and touch your YubiKey to register a passkey\u2026");try{let t=await gt(s("enc-new-label").value);Le(t),fe(t.idB64);let n=t.prfConfirmed?"Passkey registered with PRF confirmed.":"Passkey registered. (Your browser will confirm PRF support when encrypting.)";b(e,"ok",`${n} Saved "${t.label}" for future encryptions.`)}catch(t){b(e,"err",ue(t))}finally{_(!1)}}async function Vt(){let e=s("enc-status"),t=s("enc-result-card");if(!x.env.supported){b(e,"err",x.env.reason);return}let n=s("enc-plaintext").value,r=s("enc-password").value,i=s("enc-password-confirm").value;if(new TextEncoder().encode(n).length>10485760){b(e,"err",`Plaintext exceeds maximum size (${10485760} bytes).`);return}if(r.length<bt){b(e,"err",`Please enter a password of at least ${bt} characters.`);return}if(r!==i){b(e,"err","Password and confirmation do not match.");return}let c=s("enc-passkey-select").value,a=null;if(c&&c!==Q)try{a=$(c)}catch{b(e,"err","Selected passkey ID is invalid. Please register or select another.");return}let d=new Uint8Array(32);globalThis.crypto.getRandomValues(d);let f=null;_(!0),t.hidden=!0,s("enc-output").value="";try{if(b(e,"warn","Step 1/2: Touch your YubiKey when prompted to derive the PRF key\u2026"),f=await De({credentialIdBytes:a,prfSalt:d}),c===Q){let y=B(f.credentialIdBytes);oe().find(w=>w.idB64===y)||Le({idB64:y,label:s("enc-new-label").value||"Discovered YubiKey"}),fe(y)}b(e,"warn","Step 2/2: Deriving password key with Argon2id (64 MiB)\u2026");let{serialized:u}=await ft({plaintext:n,password:r,prfCredId:f.credentialIdBytes,prfSalt:d,prfRawBytes:f.prfRawBytes,argon2Params:de,onArgon2Progress(y){let h=Math.min(100,Math.round(y*100));b(e,"warn",`Step 2/2: Deriving password key with Argon2id\u2026 ${h}%`)}});s("enc-output").value=u,t.hidden=!1,s("enc-password").value="",s("enc-password-confirm").value="",b(e,"ok","File encrypted. Both YubiKey and password can independently decrypt it.")}catch(u){b(e,"err",ue(u))}finally{f&&O(f.prfRawBytes),_(!1)}}async function Xt(){let e=s("dec-status"),t=s("dec-result-card");if(!x.parsedRecord){b(e,"err","Load or paste a valid Privado encrypted file first.");return}if(!x.env.supported){b(e,"err",x.env.reason);return}let n=null;_(!0),t.hidden=!0,s("dec-plaintext").value="";try{b(e,"warn","Touch your YubiKey when prompted\u2026"),n=await De({credentialIdBytes:x.parsedRecord.prfCredId,prfSalt:x.parsedRecord.prfSalt});let r=await yt(x.parsedRecord,n.prfRawBytes);s("dec-plaintext").value=r,t.hidden=!1,b(e,"ok","Decrypted successfully with YubiKey.")}catch(r){r&&r.name&&r.name!=="OperationError"?b(e,"err",ue(r)):b(e,"err","YubiKey decryption failed. Ensure you used the matching YubiKey and that the file was not modified.")}finally{n&&O(n.prfRawBytes),_(!1)}}async function At(){let e=s("dec-status"),t=s("dec-result-card");if(!x.parsedRecord){b(e,"err","Load or paste a valid Privado encrypted file first.");return}let n=s("dec-password").value;if(!n){b(e,"err","Please enter a password.");return}_(!0),t.hidden=!0,s("dec-plaintext").value="";try{b(e,"warn","Deriving password key with Argon2id\u2026");let r=await ht(x.parsedRecord,n,i=>{let o=Math.min(100,Math.round(i*100));b(e,"warn",`Deriving password key with Argon2id\u2026 ${o}%`)});s("dec-plaintext").value=r,s("dec-password").value="",t.hidden=!1,b(e,"ok","Decrypted successfully with password.")}catch{b(e,"err","Decryption failed. Check your password or verify the file was not modified.")}finally{_(!1)}}async function qt(){let e=globalThis.location?.origin||"unknown origin";s("origin-badge").textContent=e,s("enc-origin-inline").textContent=e,x.env=await wt(),x.env.supported?x.env.prfHint==="unsupported"&&b(s("env-banner"),"warn","This browser reported that WebAuthn PRF may not be supported. Password decryption still works."):b(s("env-banner"),"err",x.env.reason),fe(),_(!1),s("tab-decrypt").addEventListener("click",()=>Re("decrypt")),s("tab-encrypt").addEventListener("click",()=>Re("encrypt")),s("enc-passkey-select").addEventListener("change",Pt),s("enc-forget-btn").addEventListener("click",()=>{let t=s("enc-passkey-select").value;t&&t!==Q&&(mt(t),fe(),b(s("enc-status"),"ok","Removed saved passkey metadata from this browser."))}),s("enc-register-btn").addEventListener("click",zt),s("enc-submit-btn").addEventListener("click",Vt),s("enc-copy-btn").addEventListener("click",()=>Et(s("enc-output").value,s("enc-status"))),s("enc-download-btn").addEventListener("click",()=>{let t=it(s("enc-filename").value||x.encSourceFilename);vt(t,s("enc-output").value)}),s("dec-ciphertext").addEventListener("input",pe),s("dec-yubikey-btn").addEventListener("click",Xt),s("dec-password-btn").addEventListener("click",At),s("dec-password").addEventListener("keydown",t=>{t.key==="Enter"&&!s("dec-password-btn").disabled&&At()}),s("dec-copy-btn").addEventListener("click",()=>Et(s("dec-plaintext").value,s("dec-status"))),s("dec-download-btn").addEventListener("click",()=>{let t=Ue(x.decSourceFilename);vt(t,s("dec-plaintext").value)}),s("dec-reencrypt-btn").addEventListener("click",()=>{s("enc-plaintext").value=s("dec-plaintext").value;let t=Ue(x.decSourceFilename);x.encSourceFilename=t,s("enc-filename").value=t,s("enc-output").value="",s("enc-result-card").hidden=!0,b(s("enc-status"),"",""),Re("encrypt")}),s("dec-lock-btn").addEventListener("click",()=>{s("dec-plaintext").value="",s("dec-password").value="",s("dec-ciphertext").value="",s("dec-result-card").hidden=!0,s("dec-file-label").textContent="Drop a .privado.txt file here, choose a file, or paste below.",x.decSourceFilename="secret.privado.txt",b(s("dec-status"),"",""),pe()}),s("dec-clear-input-btn").addEventListener("click",()=>{s("dec-ciphertext").value="",s("dec-file-label").textContent="Drop a .privado.txt file here, choose a file, or paste below.",x.decSourceFilename="secret.privado.txt",b(s("dec-status"),"",""),pe()}),s("enc-clear-input-btn").addEventListener("click",()=>{s("enc-plaintext").value="",s("enc-output").value="",s("enc-result-card").hidden=!0,s("enc-file-label").textContent="Drop a UTF-8 text file here, choose a file, or type/paste below.",b(s("enc-status"),"","")}),kt(s("dec-dropzone"),s("dec-file-input"),s("dec-choose-btn"),async t=>{try{let n=await xt(t,15728640);x.decSourceFilename=W(t.name,"secret.privado.txt"),s("dec-file-label").textContent=`Loaded: ${x.decSourceFilename}`,s("dec-ciphertext").value=n,s("dec-result-card").hidden=!0,s("dec-plaintext").value="",b(s("dec-status"),"",""),pe()}catch(n){b(s("dec-status"),"err",n.message||"Could not read file as UTF-8 text.")}}),kt(s("enc-dropzone"),s("enc-file-input"),s("enc-choose-btn"),async t=>{try{let n=await xt(t,10485760),r=W(t.name,"secret.txt");x.encSourceFilename=r,s("enc-filename").value=r,s("enc-file-label").textContent=`Loaded: ${r}`,s("enc-plaintext").value=n,b(s("enc-status"),"","")}catch(n){b(s("enc-status"),"err",n.message||"Could not read file as UTF-8 text.")}})}qt();})();
+</script>
+</body>
+</html>

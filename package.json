@@ -1,0 +1,15 @@
+{
+  "name": "privado",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Single-file static WebAuthn PRF + Argon2id text file encryption tool",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@noble/hashes": "^2.4.0",
+    "esbuild": "^0.28.2"
+  }
+}
