@@ -17,12 +17,17 @@ async function build() {
     fs.readFile(path.join(rootDir, 'src', 'styles.css'), 'utf8'),
   ]);
 
+  const gdriveClientId = (process.env.PRIVADO_GDRIVE_CLIENT_ID || '').trim();
+
   const result = await esbuild.build({
     entryPoints: [path.join(rootDir, 'src', 'ui.js')],
     bundle: true,
     format: 'iife',
     minify: true,
     target: ['chrome116', 'firefox132', 'safari18'],
+    define: {
+      __PRIVADO_GDRIVE_CLIENT_ID__: JSON.stringify(gdriveClientId),
+    },
     write: false,
   });
 
@@ -39,7 +44,7 @@ async function build() {
     `script-src 'sha256-${scriptHash}'`,
     `style-src 'sha256-${styleHash}'`,
     "img-src 'none'",
-    "connect-src 'none'",
+    'connect-src https://www.googleapis.com https://oauth2.googleapis.com',
     "object-src 'none'",
     "form-action 'none'",
     "base-uri 'none'",

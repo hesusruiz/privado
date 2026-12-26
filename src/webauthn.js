@@ -141,7 +141,7 @@ export async function registerYubiKeyPasskey(label) {
         authenticatorAttachment: 'cross-platform',
         residentKey: 'required',
         requireResidentKey: true,
-        userVerification: 'preferred',
+        userVerification: 'required',
       },
       attestation: 'none',
       extensions: {
@@ -184,7 +184,7 @@ export async function evaluateYubiKeyPrf({ credentialIdBytes = null, prfSalt }) 
 
   const publicKey = {
     challenge: randomChallenge(),
-    userVerification: 'preferred',
+    userVerification: 'required',
     extensions: {
       prf: {
         eval: {
@@ -230,13 +230,13 @@ export function formatWebAuthnError(err) {
   if (!err) return 'WebAuthn operation failed.';
   const name = err.name || '';
   if (name === 'NotAllowedError') {
-    return 'YubiKey prompt was cancelled, timed out, or denied.';
+    return 'YubiKey prompt was cancelled, timed out, denied, or FIDO2 PIN / user verification was not completed.';
   }
   if (name === 'InvalidStateError') {
     return 'This YubiKey already has a matching credential or cannot complete the request.';
   }
   if (name === 'NotSupportedError') {
-    return 'This browser or YubiKey does not support the required WebAuthn PRF feature.';
+    return 'This browser or YubiKey does not support WebAuthn PRF with required user verification (FIDO2 PIN).';
   }
   if (name === 'SecurityError') {
     return 'WebAuthn security check failed. Ensure Privado is served over HTTPS or localhost.';
