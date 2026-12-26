@@ -1,9 +1,11 @@
 export const HEADER = '-----BEGIN PRIVADO ENCRYPTED FILE-----';
 export const FOOTER = '-----END PRIVADO ENCRYPTED FILE-----';
-export const SUPPORTED_VERSION = 1;
+export const SUPPORTED_VERSION = 2;
+export const LEGACY_VERSION = 1;
+export const PADDING_BLOCK_BYTES = 4096;
 
 export const MAX_PLAINTEXT_BYTES = 10 * 1024 * 1024;
-export const MAX_ENCRYPTED_TEXT_BYTES = 15 * 1024 * 1024;
+export const MAX_ENCRYPTED_TEXT_BYTES = 16 * 1024 * 1024;
 
 export const ARGON2_BOUNDS = {
   minM: 8192,
@@ -105,37 +107,131 @@ export function parseArgon2Params(str) {
   return { m, t, p };
 }
 
+/** Compute the padded plaintext size aligned to PADDING_BLOCK_BYTES with a 4-byte length prefix. */
+function computePaddedLength(plaintextLength) {
+  return Math.max(
+    PADDING_BLOCK_BYTES,
+    Math.ceil((4 + plaintextLength) / PADDING_BLOCK_BYTES) * PADDING_BLOCK_BYTES
+  );
+}
+
+/** Pad plaintext bytes with a 4-byte BE length prefix and zero bytes to a 4 KiB multiple. */
+export function padPlaintext(plaintextBytes) {
+  if (!(plaintextBytes instanceof Uint8Array)) {
+    throw new TypeError('Expected Uint8Array for plaintext padding');
+  }
+  if (plaintextBytes.length > MAX_PLAINTEXT_BYTES) {
+    throw new Error(`Plaintext exceeds maximum allowed size (${MAX_PLAINTEXT_BYTES} bytes)`);
+  }
+  const totalLen = computePaddedLength(plaintextBytes.length);
+  const padded = new Uint8Array(totalLen);
+  new DataView(padded.buffer, padded.byteOffset, 4).setUint32(0, plaintextBytes.length, false);
+  padded.set(plaintextBytes, 4);
+  return padded;
+}
+
+/** Strictly validate and remove 4 KiB block padding with 4-byte BE length prefix. */
+export function unpadPlaintext(paddedBytes) {
+  if (!(paddedBytes instanceof Uint8Array)) {
+    throw new TypeError('Expected Uint8Array for plaintext unpadding');
+  }
+  if (
+    paddedBytes.length < PADDING_BLOCK_BYTES ||
+    paddedBytes.length % PADDING_BLOCK_BYTES !== 0
+  ) {
+    throw new Error('Invalid padded plaintext length');
+  }
+  const len = new DataView(paddedBytes.buffer, paddedBytes.byteOffset, 4).getUint32(0, false);
+  if (len > MAX_PLAINTEXT_BYTES || 4 + len > paddedBytes.length) {
+    throw new Error('Invalid plaintext padding length prefix');
+  }
+  const expectedTotal = computePaddedLength(len);
+  if (paddedBytes.length !== expectedTotal) {
+    throw new Error('Invalid padded plaintext block alignment');
+  }
+  let nonZero = 0;
+  for (let i = 4 + len; i < paddedBytes.length; i += 1) {
+    nonZero |= paddedBytes[i];
+  }
+  if (nonZero !== 0) {
+    throw new Error('Invalid plaintext padding');
+  }
+  return new Uint8Array(paddedBytes.subarray(4, 4 + len));
+}
+
 /** Build deterministic UTF-8 AAD binding all header/KDF/wrapping fields to payload GCM tag. */
 export function buildCanonicalAad(record) {
-  const canonical = [
-    'PRIVADO-ENCRYPTED-FILE',
-    `version: ${record.version}`,
-    `argon2-params: ${formatArgon2Params(record.argon2Params)}`,
-    `argon2-salt: ${toBase64Url(record.argon2Salt)}`,
-    `pw-wrapped-dek: ${toBase64Url(record.pwWrappedDek)}`,
-    `prf-cred-id: ${toBase64Url(record.prfCredId)}`,
-    `prf-salt: ${toBase64Url(record.prfSalt)}`,
-    `prf-wrapped-dek: ${toBase64Url(record.prfWrappedDek)}`,
-    `aes-gcm-nonce: ${toBase64Url(record.aesGcmNonce)}`,
-  ].join('\n');
-  return textEncoder.encode(canonical);
+  if (record.version === LEGACY_VERSION) {
+    const canonical = [
+      'PRIVADO-ENCRYPTED-FILE',
+      `version: ${record.version}`,
+      `argon2-params: ${formatArgon2Params(record.argon2Params)}`,
+      `argon2-salt: ${toBase64Url(record.argon2Salt)}`,
+      `pw-wrapped-dek: ${toBase64Url(record.pwWrappedDek)}`,
+      `prf-cred-id: ${toBase64Url(record.prfCredId)}`,
+      `prf-salt: ${toBase64Url(record.prfSalt)}`,
+      `prf-wrapped-dek: ${toBase64Url(record.prfWrappedDek)}`,
+      `aes-gcm-nonce: ${toBase64Url(record.aesGcmNonce)}`,
+    ].join('\n');
+    return textEncoder.encode(canonical);
+  }
+  if (record.version === SUPPORTED_VERSION) {
+    const canonical = [
+      'PRIVADO-ENCRYPTED-FILE',
+      `version: ${record.version}`,
+      `argon2-params: ${formatArgon2Params(record.argon2Params)}`,
+      `argon2-salt: ${toBase64Url(record.argon2Salt)}`,
+      `pw-wrapped-vmk: ${toBase64Url(record.pwWrappedVmk)}`,
+      `prf-cred-id: ${toBase64Url(record.prfCredId)}`,
+      `prf-salt: ${toBase64Url(record.prfSalt)}`,
+      `prf-wrapped-vmk: ${toBase64Url(record.prfWrappedVmk)}`,
+      `payload-salt: ${toBase64Url(record.payloadSalt)}`,
+      `key-commit: ${toBase64Url(record.keyCommit)}`,
+      `aes-gcm-nonce: ${toBase64Url(record.aesGcmNonce)}`,
+    ].join('\n');
+    return textEncoder.encode(canonical);
+  }
+  throw new Error('Unsupported Privado file version');
 }
 
 /** Serialize an encrypted record into the armored human-readable Privado format. */
 export function serializePrivadoFile(record) {
   validateRecordFieldLengths(record);
+  if (record.version === LEGACY_VERSION) {
+    const lines = [
+      HEADER,
+      `version: ${record.version}`,
+      '',
+      `argon2-params: ${formatArgon2Params(record.argon2Params)}`,
+      `argon2-salt: ${toBase64Url(record.argon2Salt)}`,
+      `pw-wrapped-dek: ${toBase64Url(record.pwWrappedDek)}`,
+      '',
+      `prf-cred-id: ${toBase64Url(record.prfCredId)}`,
+      `prf-salt: ${toBase64Url(record.prfSalt)}`,
+      `prf-wrapped-dek: ${toBase64Url(record.prfWrappedDek)}`,
+      '',
+      `aes-gcm-nonce: ${toBase64Url(record.aesGcmNonce)}`,
+      'ciphertext:',
+      wrapLines(toBase64Url(record.ciphertext), 76),
+      FOOTER,
+      '',
+    ];
+    return lines.join('\n');
+  }
   const lines = [
     HEADER,
     `version: ${record.version}`,
     '',
     `argon2-params: ${formatArgon2Params(record.argon2Params)}`,
     `argon2-salt: ${toBase64Url(record.argon2Salt)}`,
-    `pw-wrapped-dek: ${toBase64Url(record.pwWrappedDek)}`,
+    `pw-wrapped-vmk: ${toBase64Url(record.pwWrappedVmk)}`,
     '',
     `prf-cred-id: ${toBase64Url(record.prfCredId)}`,
     `prf-salt: ${toBase64Url(record.prfSalt)}`,
-    `prf-wrapped-dek: ${toBase64Url(record.prfWrappedDek)}`,
+    `prf-wrapped-vmk: ${toBase64Url(record.prfWrappedVmk)}`,
     '',
+    `payload-salt: ${toBase64Url(record.payloadSalt)}`,
+    `key-commit: ${toBase64Url(record.keyCommit)}`,
     `aes-gcm-nonce: ${toBase64Url(record.aesGcmNonce)}`,
     'ciphertext:',
     wrapLines(toBase64Url(record.ciphertext), 76),
@@ -146,15 +242,12 @@ export function serializePrivadoFile(record) {
 }
 
 function validateRecordFieldLengths(record) {
-  if (!record || record.version !== SUPPORTED_VERSION) {
-    throw new Error(`Unsupported Privado file version`);
+  if (!record || (record.version !== SUPPORTED_VERSION && record.version !== LEGACY_VERSION)) {
+    throw new Error('Unsupported Privado file version');
   }
   validateArgon2Bounds(record.argon2Params);
   if (!(record.argon2Salt instanceof Uint8Array) || record.argon2Salt.length < 16 || record.argon2Salt.length > 64) {
     throw new Error('Invalid argon2-salt length');
-  }
-  if (!(record.pwWrappedDek instanceof Uint8Array) || record.pwWrappedDek.length !== 60) {
-    throw new Error('Invalid pw-wrapped-dek length');
   }
   if (!(record.prfCredId instanceof Uint8Array) || record.prfCredId.length < 1 || record.prfCredId.length > 1024) {
     throw new Error('Invalid prf-cred-id length');
@@ -162,18 +255,45 @@ function validateRecordFieldLengths(record) {
   if (!(record.prfSalt instanceof Uint8Array) || record.prfSalt.length !== 32) {
     throw new Error('Invalid prf-salt length');
   }
-  if (!(record.prfWrappedDek instanceof Uint8Array) || record.prfWrappedDek.length !== 60) {
-    throw new Error('Invalid prf-wrapped-dek length');
-  }
   if (!(record.aesGcmNonce instanceof Uint8Array) || record.aesGcmNonce.length !== 12) {
     throw new Error('Invalid aes-gcm-nonce length');
   }
-  if (!(record.ciphertext instanceof Uint8Array) || record.ciphertext.length < 16) {
+
+  if (record.version === LEGACY_VERSION) {
+    if (!(record.pwWrappedDek instanceof Uint8Array) || record.pwWrappedDek.length !== 60) {
+      throw new Error('Invalid pw-wrapped-dek length');
+    }
+    if (!(record.prfWrappedDek instanceof Uint8Array) || record.prfWrappedDek.length !== 60) {
+      throw new Error('Invalid prf-wrapped-dek length');
+    }
+    if (!(record.ciphertext instanceof Uint8Array) || record.ciphertext.length < 16) {
+      throw new Error('Invalid ciphertext length');
+    }
+    return;
+  }
+
+  if (!(record.pwWrappedVmk instanceof Uint8Array) || record.pwWrappedVmk.length !== 60) {
+    throw new Error('Invalid pw-wrapped-vmk length');
+  }
+  if (!(record.prfWrappedVmk instanceof Uint8Array) || record.prfWrappedVmk.length !== 60) {
+    throw new Error('Invalid prf-wrapped-vmk length');
+  }
+  if (!(record.payloadSalt instanceof Uint8Array) || record.payloadSalt.length !== 32) {
+    throw new Error('Invalid payload-salt length');
+  }
+  if (!(record.keyCommit instanceof Uint8Array) || record.keyCommit.length !== 32) {
+    throw new Error('Invalid key-commit length');
+  }
+  if (
+    !(record.ciphertext instanceof Uint8Array) ||
+    record.ciphertext.length < PADDING_BLOCK_BYTES + 16 ||
+    (record.ciphertext.length - 16) % PADDING_BLOCK_BYTES !== 0
+  ) {
     throw new Error('Invalid ciphertext length');
   }
 }
 
-const REQUIRED_KEYS = [
+const REQUIRED_KEYS_V1 = [
   'version',
   'argon2-params',
   'argon2-salt',
@@ -184,7 +304,22 @@ const REQUIRED_KEYS = [
   'aes-gcm-nonce',
 ];
 
-/** Parse and strictly validate an armored Privado encrypted file string. */
+const REQUIRED_KEYS_V2 = [
+  'version',
+  'argon2-params',
+  'argon2-salt',
+  'pw-wrapped-vmk',
+  'prf-cred-id',
+  'prf-salt',
+  'prf-wrapped-vmk',
+  'payload-salt',
+  'key-commit',
+  'aes-gcm-nonce',
+];
+
+const ALL_KNOWN_KEYS = new Set([...REQUIRED_KEYS_V1, ...REQUIRED_KEYS_V2]);
+
+/** Parse and strictly validate an armored Privado encrypted file string (v2 or legacy v1). */
 export function parsePrivadoFile(text) {
   if (typeof text !== 'string') {
     throw new Error('Encrypted input must be text');
@@ -252,7 +387,7 @@ export function parsePrivadoFile(text) {
       }
       const key = line.slice(0, colonIdx).trim();
       const value = line.slice(colonIdx + 1).trim();
-      if (!REQUIRED_KEYS.includes(key)) {
+      if (!ALL_KNOWN_KEYS.has(key)) {
         throw new Error(`Unknown field in encrypted file: ${key}`);
       }
       if (fields.has(key)) {
@@ -276,7 +411,25 @@ export function parsePrivadoFile(text) {
   if (!inCiphertext) {
     throw new Error('Missing ciphertext block');
   }
-  for (const key of REQUIRED_KEYS) {
+  if (!fields.has('version')) {
+    throw new Error('Missing required field: version');
+  }
+  const versionStr = fields.get('version');
+  if (!/^\d+$/.test(versionStr)) {
+    throw new Error('Invalid version number');
+  }
+  const version = Number(versionStr);
+  if (version !== SUPPORTED_VERSION && version !== LEGACY_VERSION) {
+    throw new Error(`Unsupported Privado file version: ${version}`);
+  }
+
+  const requiredKeys = version === LEGACY_VERSION ? REQUIRED_KEYS_V1 : REQUIRED_KEYS_V2;
+  for (const key of fields.keys()) {
+    if (!requiredKeys.includes(key)) {
+      throw new Error(`Unknown field in encrypted file: ${key}`);
+    }
+  }
+  for (const key of requiredKeys) {
     if (!fields.has(key)) {
       throw new Error(`Missing required field: ${key}`);
     }
@@ -285,26 +438,31 @@ export function parsePrivadoFile(text) {
     throw new Error('Empty ciphertext block');
   }
 
-  const versionStr = fields.get('version');
-  if (!/^\d+$/.test(versionStr)) {
-    throw new Error('Invalid version number');
-  }
-  const version = Number(versionStr);
-  if (version !== SUPPORTED_VERSION) {
-    throw new Error(`Unsupported Privado file version: ${version}`);
-  }
-
-  const record = {
-    version,
-    argon2Params: parseArgon2Params(fields.get('argon2-params')),
-    argon2Salt: fromBase64Url(fields.get('argon2-salt')),
-    pwWrappedDek: fromBase64Url(fields.get('pw-wrapped-dek')),
-    prfCredId: fromBase64Url(fields.get('prf-cred-id')),
-    prfSalt: fromBase64Url(fields.get('prf-salt')),
-    prfWrappedDek: fromBase64Url(fields.get('prf-wrapped-dek')),
-    aesGcmNonce: fromBase64Url(fields.get('aes-gcm-nonce')),
-    ciphertext: fromBase64Url(cipherLines.join('')),
-  };
+  const record = version === LEGACY_VERSION
+    ? {
+        version,
+        argon2Params: parseArgon2Params(fields.get('argon2-params')),
+        argon2Salt: fromBase64Url(fields.get('argon2-salt')),
+        pwWrappedDek: fromBase64Url(fields.get('pw-wrapped-dek')),
+        prfCredId: fromBase64Url(fields.get('prf-cred-id')),
+        prfSalt: fromBase64Url(fields.get('prf-salt')),
+        prfWrappedDek: fromBase64Url(fields.get('prf-wrapped-dek')),
+        aesGcmNonce: fromBase64Url(fields.get('aes-gcm-nonce')),
+        ciphertext: fromBase64Url(cipherLines.join('')),
+      }
+    : {
+        version,
+        argon2Params: parseArgon2Params(fields.get('argon2-params')),
+        argon2Salt: fromBase64Url(fields.get('argon2-salt')),
+        pwWrappedVmk: fromBase64Url(fields.get('pw-wrapped-vmk')),
+        prfCredId: fromBase64Url(fields.get('prf-cred-id')),
+        prfSalt: fromBase64Url(fields.get('prf-salt')),
+        prfWrappedVmk: fromBase64Url(fields.get('prf-wrapped-vmk')),
+        payloadSalt: fromBase64Url(fields.get('payload-salt')),
+        keyCommit: fromBase64Url(fields.get('key-commit')),
+        aesGcmNonce: fromBase64Url(fields.get('aes-gcm-nonce')),
+        ciphertext: fromBase64Url(cipherLines.join('')),
+      };
 
   validateRecordFieldLengths(record);
   return record;

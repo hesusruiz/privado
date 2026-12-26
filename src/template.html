@@ -6,155 +6,365 @@
   <!-- TODO(security): Static HTML cannot enforce HTTP response headers such as frame-ancestors, X-Frame-Options, or Cache-Control: no-store. Configure those on your CDN or web server (see README.md). -->
   <meta http-equiv="Content-Security-Policy" content="__CSP__">
   <meta name="referrer" content="no-referrer">
-  <title>Privado — Passkey PRF &amp; Password Text Encryption</title>
+  <title>Privado — Personal Encrypted Vault</title>
   <style>__STYLES__</style>
 </head>
 <body>
   <main class="app">
     <header class="header">
-      <div>
+      <div class="brand">
         <h1 class="title">Privado</h1>
-        <p class="subtitle">Local text encryption with YubiKey WebAuthn PRF &amp; Argon2id</p>
+        <p class="subtitle">Personal Encrypted Vault</p>
       </div>
-      <span id="origin-badge" class="origin-badge"></span>
+      <div class="header-right">
+        <nav class="nav-tabs" role="tablist" aria-label="Navigation">
+          <button id="nav-vault" class="nav-btn" type="button" role="tab" aria-selected="true" aria-controls="view-vault">Vault</button>
+          <button id="nav-setup" class="nav-btn" type="button" role="tab" aria-selected="false" aria-controls="view-setup">Setup &amp; New Vault</button>
+        </nav>
+        <div class="header-meta">
+          <span id="origin-badge" class="origin-badge"></span>
+          <div id="drive-bar" class="drive-bar" hidden>
+            <span class="status-dot status-dot-ok" aria-hidden="true"></span>
+            <span class="drive-bar-label">Drive connected</span>
+            <button id="drive-disconnect-btn" class="btn btn-xs" type="button">Disconnect</button>
+          </div>
+        </div>
+      </div>
     </header>
 
-    <div id="env-banner" class="banner banner-warn" hidden></div>
+    <div id="env-banner" class="banner banner-err" hidden></div>
 
-    <div class="tabs" role="tablist" aria-label="Mode">
-      <button id="tab-decrypt" class="tab-btn" type="button" role="tab" aria-selected="true" aria-controls="panel-decrypt">Decrypt</button>
-      <button id="tab-encrypt" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-encrypt">Encrypt</button>
-    </div>
-
-    <!-- DECRYPT PANEL -->
-    <section id="panel-decrypt" role="tabpanel" aria-labelledby="tab-decrypt">
-      <div class="card">
-        <h2 class="card-title">1. Load Encrypted Text File</h2>
-        <div id="dec-dropzone" class="dropzone">
-          <span id="dec-file-label" class="dropzone-hint">Drop a <code>.privado.txt</code> file here, choose a file, or paste below.</span>
-          <div class="row">
-            <input id="dec-file-input" class="file-input-hidden" type="file" accept=".txt,.privado,text/plain">
-            <button id="dec-choose-btn" class="btn btn-sm" type="button">Choose file</button>
-            <button id="dec-clear-input-btn" class="btn btn-sm" type="button">Clear</button>
+    <!-- VIEW 0: FIRST-RUN WELCOME -->
+    <section id="view-welcome" class="welcome-view" hidden>
+      <div class="card welcome-card">
+        <h2 class="welcome-title">Welcome to Privado</h2>
+        <p class="welcome-lead">A private, single-file vault encrypted in your browser with AES-256-GCM, YubiKey WebAuthn PRF, and Argon2id.</p>
+        <div class="grid-2 welcome-grid">
+          <div class="choice-card">
+            <h3>Open Existing Vault</h3>
+            <p class="hint">Already created a vault on another device? Open it from Google Drive or a local file and unlock with your YubiKey.</p>
+            <button id="welcome-open-btn" class="btn btn-primary btn-block" type="button">Open Existing Vault</button>
+          </div>
+          <div class="choice-card">
+            <h3>Create New Vault</h3>
+            <p class="hint">Set up your YubiKey passkey and generate an offline emergency recovery key in two guided steps.</p>
+            <button id="welcome-create-btn" class="btn btn-block" type="button">Create New Vault</button>
           </div>
         </div>
-        <div class="field">
-          <label for="dec-ciphertext">Encrypted file text</label>
-          <textarea id="dec-ciphertext" spellcheck="false" placeholder="-----BEGIN PRIVADO ENCRYPTED FILE-----&#10;...&#10;-----END PRIVADO ENCRYPTED FILE-----"></textarea>
-        </div>
-        <div id="dec-parse-status" class="meta-pill" hidden></div>
-      </div>
-
-      <div class="card">
-        <h2 class="card-title">2. Unlock with Either Option (1 of 2)</h2>
-        <div class="grid-2">
-          <div class="unlock-box">
-            <h3>Option A: YubiKey (Passkey PRF)</h3>
-            <p class="hint">Tap your YubiKey when prompted. No password required.</p>
-            <button id="dec-yubikey-btn" class="btn btn-primary" type="button" disabled>Decrypt with YubiKey</button>
-          </div>
-          <div class="unlock-box">
-            <h3>Option B: Password (Argon2id)</h3>
-            <div class="field">
-              <label for="dec-password">Password / passphrase</label>
-              <input id="dec-password" type="password" autocomplete="current-password" placeholder="Enter your password">
-            </div>
-            <button id="dec-password-btn" class="btn btn-primary" type="button" disabled>Decrypt with Password</button>
-          </div>
-        </div>
-        <div id="dec-status" class="banner" role="status" aria-live="polite" hidden></div>
-      </div>
-
-      <div id="dec-result-card" class="card" hidden>
-        <h2 class="card-title">3. Decrypted Text</h2>
-        <div class="field">
-          <label for="dec-plaintext">Plaintext (editable)</label>
-          <textarea id="dec-plaintext" spellcheck="false"></textarea>
-        </div>
-        <div class="row">
-          <button id="dec-copy-btn" class="btn btn-sm" type="button">Copy text</button>
-          <button id="dec-download-btn" class="btn btn-sm" type="button">Download .txt</button>
-          <button id="dec-reencrypt-btn" class="btn btn-sm btn-primary" type="button">Re-encrypt edited text</button>
-          <button id="dec-lock-btn" class="btn btn-sm" type="button">Lock &amp; clear</button>
-        </div>
+        <p class="welcome-origin">Passkeys are bound to this origin: <code id="welcome-origin-inline"></code></p>
       </div>
     </section>
 
-    <!-- ENCRYPT PANEL -->
-    <section id="panel-encrypt" role="tabpanel" aria-labelledby="tab-encrypt" hidden>
-      <div class="card">
-        <h2 class="card-title">1. Plaintext Content</h2>
-        <div id="enc-dropzone" class="dropzone">
-          <span id="enc-file-label" class="dropzone-hint">Drop a UTF-8 text file here, choose a file, or type/paste below.</span>
-          <div class="row">
-            <input id="enc-file-input" class="file-input-hidden" type="file" accept=".txt,.md,.json,.csv,.yaml,.yml,.log,text/plain">
-            <button id="enc-choose-btn" class="btn btn-sm" type="button">Choose file</button>
-            <button id="enc-clear-input-btn" class="btn btn-sm" type="button">Clear</button>
+    <!-- VIEW 1: DAILY VAULT (3 mutually exclusive states) -->
+    <section id="view-vault" role="tabpanel" aria-labelledby="nav-vault" hidden>
+
+      <!-- STATE A: LOAD VAULT -->
+      <div id="vault-state-load">
+        <div class="grid-2">
+          <div class="card source-card">
+            <h2 class="card-title">Google Drive</h2>
+            <p class="hint">Open your encrypted vault directly across Windows, Linux, and Android. Uses least-privilege <code>drive.file</code> access only.</p>
+
+            <div id="drive-quick-wrap" class="source-actions" hidden>
+              <button id="drive-quick-open-btn" class="btn btn-primary btn-block" type="button">Open from Drive</button>
+              <button id="drive-browse-btn" class="btn btn-sm btn-block" type="button">Browse Drive files</button>
+            </div>
+
+            <div id="drive-default-wrap" class="source-actions">
+              <button id="drive-open-btn" class="btn btn-primary btn-block" type="button">Open from Google Drive</button>
+            </div>
+
+            <div id="drive-unconfigured-hint" class="inline-note" hidden>
+              <span>Add a Google OAuth Client ID to enable direct Drive sync.</span>
+              <button id="drive-open-settings-btn" class="link-btn" type="button">Configure</button>
+            </div>
+
+            <div id="drive-list-wrap" class="drive-list-wrap" hidden>
+              <div class="drive-list-header">
+                <span class="drive-list-title">Vault files in Google Drive</span>
+                <div class="row-tight">
+                  <button id="drive-refresh-btn" class="btn btn-xs" type="button">Refresh</button>
+                  <button id="drive-close-list-btn" class="btn btn-xs" type="button">Close</button>
+                </div>
+              </div>
+              <div id="drive-file-list" class="drive-file-list"></div>
+              <p id="drive-empty-note" class="hint" hidden>No Privado files found under the <code>drive.file</code> scope yet. Open an existing file locally once and save it to Google Drive to make it appear here on all devices.</p>
+            </div>
+
+            <details id="drive-settings-details" class="disclosure source-disclosure">
+              <summary>Google Drive settings</summary>
+              <div class="disclosure-body">
+                <div class="field">
+                  <label for="drive-client-id-input">OAuth 2.0 Web Client ID</label>
+                  <input id="drive-client-id-input" type="text" spellcheck="false" autocomplete="off" placeholder="123456789-abc.apps.googleusercontent.com">
+                  <p id="drive-client-id-hint" class="hint">Stored locally in this browser (non-secret).</p>
+                </div>
+                <div class="row field">
+                  <button id="drive-client-save-btn" class="btn btn-sm btn-primary" type="button">Save Client ID</button>
+                  <button id="drive-client-clear-btn" class="btn btn-sm" type="button">Clear</button>
+                </div>
+                <div class="field">
+                  <label for="drive-redirect-uri">Authorized redirect URI (copy to Google Cloud Console)</label>
+                  <div class="row-nowrap">
+                    <input id="drive-redirect-uri" type="text" readonly spellcheck="false">
+                    <button id="drive-redirect-copy-btn" class="btn btn-sm" type="button">Copy</button>
+                  </div>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <div class="card source-card">
+            <h2 class="card-title">Local File</h2>
+            <p class="hint">Open a <code>.privado.txt</code> file directly from your device or a synced folder.</p>
+            <div id="dec-dropzone" class="dropzone dropzone-tall">
+              <span id="dec-file-label" class="dropzone-hint">Drop a <code>.privado.txt</code> file here</span>
+              <input id="dec-file-input" class="file-input-hidden" type="file" accept=".txt,.privado,text/plain">
+              <button id="dec-choose-btn" class="btn btn-block" type="button">Choose local file</button>
+            </div>
           </div>
         </div>
-        <div class="field">
-          <label for="enc-filename">Output base filename</label>
-          <input id="enc-filename" type="text" value="secret.txt" placeholder="secret.txt">
+
+        <details id="dec-paste-details" class="card disclosure">
+          <summary>Or paste encrypted text manually</summary>
+          <div class="disclosure-body">
+            <div class="field">
+              <label for="dec-ciphertext">Encrypted file text</label>
+              <textarea id="dec-ciphertext" spellcheck="false" placeholder="-----BEGIN PRIVADO ENCRYPTED FILE-----&#10;...&#10;-----END PRIVADO ENCRYPTED FILE-----"></textarea>
+            </div>
+            <div id="dec-parse-status" class="meta-pill" hidden></div>
+            <div class="row">
+              <button id="dec-paste-continue-btn" class="btn btn-primary btn-sm" type="button" disabled>Continue to unlock</button>
+              <button id="dec-clear-input-btn" class="btn btn-sm" type="button">Clear</button>
+            </div>
+          </div>
+        </details>
+
+        <div id="dec-load-status" class="banner" role="status" aria-live="polite" hidden></div>
+      </div>
+
+      <!-- STATE B: UNLOCK VAULT -->
+      <div id="vault-state-unlock" hidden>
+        <div class="card file-summary-bar">
+          <div class="file-summary-main">
+            <div class="file-summary-top">
+              <span id="unlock-filename" class="file-summary-name"></span>
+              <span id="unlock-source-badge" class="badge badge-neutral"></span>
+            </div>
+            <div id="unlock-meta-badge" class="file-summary-meta"></div>
+          </div>
+          <button id="unlock-change-btn" class="btn btn-sm" type="button">Change file</button>
         </div>
-        <div class="field">
-          <label for="enc-plaintext">Text to encrypt</label>
-          <textarea id="enc-plaintext" spellcheck="false" placeholder="Type or paste the text you want to encrypt..."></textarea>
+
+        <div class="card unlock-primary-card">
+          <h2 class="card-title">Unlock with YubiKey</h2>
+          <p class="hint">Enter your FIDO2 PIN and touch your YubiKey when prompted. No offline recovery key is needed for daily use.</p>
+          <button id="dec-yubikey-btn" class="btn btn-primary btn-lg" type="button">Unlock with YubiKey</button>
+        </div>
+
+        <details id="unlock-emergency-details" class="card disclosure">
+          <summary>Unlock with offline emergency recovery key / passphrase</summary>
+          <div class="disclosure-body">
+            <p class="hint">Use only if your YubiKey is unavailable. Derives the key locally using Argon2id.</p>
+            <div class="field">
+              <label for="dec-password">Recovery key or passphrase</label>
+              <input id="dec-password" type="password" autocomplete="current-password" placeholder="Enter your recovery key or passphrase">
+            </div>
+            <button id="dec-password-btn" class="btn btn-primary" type="button">Unlock with Recovery Key</button>
+          </div>
+        </details>
+
+        <div id="dec-status" class="banner" role="status" aria-live="polite" hidden></div>
+      </div>
+
+      <!-- STATE C: UNLOCKED EDITOR -->
+      <div id="vault-state-editor" hidden>
+        <div class="card editor-header-bar">
+          <div class="editor-header-left">
+            <div class="editor-title-row">
+              <span class="badge badge-ok">Unlocked</span>
+              <span id="editor-filename" class="file-summary-name"></span>
+            </div>
+            <div id="dec-session-pill" class="file-summary-meta"></div>
+          </div>
+          <button id="dec-lock-btn" class="btn btn-danger-outline btn-sm" type="button">Lock</button>
+        </div>
+
+        <div class="card editor-card">
+          <div class="field">
+            <label for="dec-plaintext" class="sr-only">Vault contents</label>
+            <textarea id="dec-plaintext" class="editor-textarea" spellcheck="false"></textarea>
+          </div>
+
+          <div id="dec-save-section" class="save-box" hidden>
+            <div class="save-grid">
+              <div class="field save-name-field">
+                <label for="dec-save-filename">Output filename (edit to add a date if desired)</label>
+                <input id="dec-save-filename" type="text" spellcheck="false" placeholder="vault.privado.txt">
+              </div>
+              <div class="save-buttons">
+                <button id="dec-save-drive-btn" class="btn btn-primary" type="button" hidden>Save to Google Drive</button>
+                <button id="dec-save-drive-new-btn" class="btn btn-sm" type="button" hidden>Save as new in Drive</button>
+                <button id="dec-save-encrypted-btn" class="btn" type="button">Download .privado.txt</button>
+              </div>
+            </div>
+            <p class="hint">Preserves your YubiKey and offline recovery key slots while encrypting with a fresh key, salt, nonce, and 4 KiB padding.</p>
+          </div>
+
+          <div class="editor-secondary-row">
+            <button id="dec-copy-btn" class="btn btn-sm" type="button">Copy text</button>
+            <button id="dec-download-btn" class="btn btn-sm" type="button">Download .txt</button>
+          </div>
+        </div>
+
+        <div id="dec-editor-status" class="banner" role="status" aria-live="polite" hidden></div>
+
+        <details id="editor-more-details" class="card disclosure">
+          <summary>More actions (encrypted text &amp; key rotation)</summary>
+          <div class="disclosure-body">
+            <div class="field">
+              <button id="dec-reencrypt-btn" class="btn btn-sm" type="button">Rotate keys / New vault</button>
+              <p class="hint">Moves this text into the Setup wizard to create a fresh Vault Master Key, YubiKey binding, or recovery key.</p>
+            </div>
+            <div id="dec-saved-output-wrap" class="saved-output-wrap" hidden>
+              <div class="field">
+                <label for="dec-saved-output">Last saved encrypted file</label>
+                <textarea id="dec-saved-output" readonly spellcheck="false"></textarea>
+              </div>
+              <div class="row">
+                <button id="dec-saved-copy-btn" class="btn btn-sm" type="button">Copy encrypted text</button>
+                <button id="dec-saved-download-btn" class="btn btn-sm" type="button">Download again</button>
+              </div>
+            </div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <!-- VIEW 2: SETUP & NEW VAULT (2-Step Wizard) -->
+    <section id="view-setup" role="tabpanel" aria-labelledby="nav-setup" hidden>
+      <div class="stepper" aria-label="Setup progress">
+        <div id="step-indicator-1" class="step-item is-active">
+          <span class="step-num">1</span>
+          <span class="step-label">Security Keys</span>
+        </div>
+        <div class="step-line" aria-hidden="true"></div>
+        <div id="step-indicator-2" class="step-item">
+          <span class="step-num">2</span>
+          <span class="step-label">Content &amp; Encrypt</span>
         </div>
       </div>
 
-      <div class="card">
-        <h2 class="card-title">2. Configure Both Recovery Methods</h2>
-        <p class="hint">Every encrypted file is wrapped for both your password and your YubiKey, so either one alone can decrypt it later.</p>
-
-        <div class="unlock-box field">
-          <h3>YubiKey Passkey (PRF)</h3>
+      <!-- STEP 1: SECURITY KEYS -->
+      <div id="setup-step-1">
+        <div class="card">
+          <h2 class="card-title">YubiKey Passkey (FIDO2 PIN Required)</h2>
+          <p class="hint">Your YubiKey is used for daily unlocks. Passkeys are bound to this origin: <code id="enc-origin-inline"></code>.</p>
           <div class="field">
             <label for="enc-passkey-select">Passkey to use</label>
             <select id="enc-passkey-select"></select>
-            <p class="hint">Passkeys are bound to this origin (<span id="enc-origin-inline"></span>). Use a remembered passkey, discover an existing one on your YubiKey, or register a new reusable passkey.</p>
           </div>
           <div class="row">
-            <input id="enc-new-label" type="text" value="My YubiKey" placeholder="Passkey label (e.g. YubiKey 5C)" aria-label="New passkey label">
+            <input id="enc-new-label" class="input-grow" type="text" value="My YubiKey" placeholder="Passkey label (e.g. YubiKey 5C)" aria-label="New passkey label">
             <button id="enc-register-btn" class="btn btn-sm" type="button">Register new YubiKey passkey</button>
             <button id="enc-forget-btn" class="btn btn-sm" type="button" hidden>Forget saved entry</button>
           </div>
         </div>
 
-        <div class="unlock-box">
-          <h3>Long Password (Argon2id · 64 MiB)</h3>
-          <div class="grid-2">
-            <div class="field">
-              <label for="enc-password">Password (minimum 12 characters)</label>
-              <input id="enc-password" type="password" autocomplete="new-password" placeholder="Enter a long passphrase">
+        <div class="card">
+          <h2 class="card-title">Offline Emergency Recovery Key (Argon2id · 128 MiB)</h2>
+          <p class="hint">Never needed for daily edits. Store it offline (e.g. printed in a safe) so you can still recover your vault if your YubiKey is lost.</p>
+          <div class="row field">
+            <button id="enc-gen-key-btn" class="btn btn-primary" type="button">Generate 260-bit recovery key</button>
+          </div>
+          <div id="enc-gen-key-box" class="recovery-key-box field" hidden>
+            <div class="recovery-key-label">Write down or print this recovery key before continuing:</div>
+            <div id="enc-gen-key-value" class="recovery-key-value" aria-live="polite"></div>
+            <div class="row field">
+              <button id="enc-gen-key-copy-btn" class="btn btn-sm" type="button">Copy recovery key</button>
+              <button id="enc-gen-key-dismiss-btn" class="btn btn-sm" type="button">Dismiss</button>
             </div>
-            <div class="field">
-              <label for="enc-password-confirm">Confirm password</label>
-              <input id="enc-password-confirm" type="password" autocomplete="new-password" placeholder="Re-enter passphrase">
+            <label class="checkbox-row" for="enc-key-saved-confirm">
+              <input id="enc-key-saved-confirm" type="checkbox">
+              <span>I have stored this recovery key offline safely</span>
+            </label>
+          </div>
+
+          <details id="enc-custom-pw-details" class="disclosure">
+            <summary>Or enter a custom passphrase instead</summary>
+            <div class="disclosure-body">
+              <div class="grid-2">
+                <div class="field">
+                  <label for="enc-password">Custom passphrase (min 12 chars)</label>
+                  <input id="enc-password" type="password" autocomplete="new-password" placeholder="Enter a long passphrase">
+                </div>
+                <div class="field">
+                  <label for="enc-password-confirm">Confirm passphrase</label>
+                  <input id="enc-password-confirm" type="password" autocomplete="new-password" placeholder="Re-enter passphrase">
+                </div>
+              </div>
             </div>
+          </details>
+        </div>
+
+        <div id="setup-step1-status" class="banner" role="status" aria-live="polite" hidden></div>
+
+        <div class="wizard-actions">
+          <button id="setup-next-btn" class="btn btn-primary btn-lg" type="button">Continue to Vault Content →</button>
+        </div>
+      </div>
+
+      <!-- STEP 2: CONTENT & ENCRYPT -->
+      <div id="setup-step-2" hidden>
+        <div class="card file-summary-bar">
+          <div class="file-summary-main">
+            <div id="setup-summary-pill" class="file-summary-meta"></div>
+          </div>
+          <button id="setup-back-btn" class="btn btn-sm" type="button">← Back to Step 1</button>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">Vault Content</h2>
+          <div id="enc-dropzone" class="dropzone">
+            <span id="enc-file-label" class="dropzone-hint">Drop a UTF-8 text file here, choose a file, or type below.</span>
+            <div class="row-tight">
+              <input id="enc-file-input" class="file-input-hidden" type="file" accept=".txt,.md,.json,.csv,.yaml,.yml,.log,text/plain">
+              <button id="enc-choose-btn" class="btn btn-sm" type="button">Choose file</button>
+              <button id="enc-clear-input-btn" class="btn btn-sm" type="button">Clear</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="enc-filename">Vault filename</label>
+            <input id="enc-filename" type="text" value="vault.privado.txt" spellcheck="false" placeholder="vault.privado.txt">
+          </div>
+          <div class="field">
+            <label for="enc-plaintext">Text to encrypt</label>
+            <textarea id="enc-plaintext" class="editor-textarea" spellcheck="false" placeholder="Type or paste the text you want to encrypt..."></textarea>
+          </div>
+          <div class="wizard-actions">
+            <button id="enc-submit-btn" class="btn btn-primary btn-lg" type="button">Encrypt Vault (YubiKey PIN + Argon2id 128 MiB)</button>
           </div>
         </div>
 
-        <div class="row mt-row">
-          <button id="enc-submit-btn" class="btn btn-primary" type="button">Encrypt File (Tap YubiKey + Argon2id)</button>
-        </div>
         <div id="enc-status" class="banner" role="status" aria-live="polite" hidden></div>
-      </div>
 
-      <div id="enc-result-card" class="card" hidden>
-        <h2 class="card-title">3. Encrypted Output</h2>
-        <div class="field">
-          <label for="enc-output">Privado encrypted file</label>
-          <textarea id="enc-output" readonly spellcheck="false"></textarea>
-        </div>
-        <div class="row">
-          <button id="enc-copy-btn" class="btn btn-sm" type="button">Copy encrypted text</button>
-          <button id="enc-download-btn" class="btn btn-sm btn-primary" type="button">Download .privado.txt</button>
+        <div id="enc-result-card" class="card" hidden>
+          <h2 class="card-title">Encrypted Vault Ready (v2)</h2>
+          <div class="field">
+            <label for="enc-output">Privado encrypted file</label>
+            <textarea id="enc-output" readonly spellcheck="false"></textarea>
+          </div>
+          <div class="row">
+            <button id="enc-save-drive-btn" class="btn btn-primary" type="button" hidden>Save to Google Drive</button>
+            <button id="enc-download-btn" class="btn btn-primary" type="button">Download .privado.txt</button>
+            <button id="enc-copy-btn" class="btn btn-sm" type="button">Copy encrypted text</button>
+          </div>
         </div>
       </div>
     </section>
 
     <p class="footer-note">
-      All cryptography runs locally in your browser (AES-256-GCM, Argon2id, HKDF-SHA-256, WebAuthn PRF). Nothing leaves your device.
+      Encryption runs locally in your browser (AES-256-GCM, Argon2id 128 MiB, HKDF-SHA-512, WebAuthn PRF). Zero plaintext leaves your device.
     </p>
   </main>
   <script>__SCRIPT__</script>
